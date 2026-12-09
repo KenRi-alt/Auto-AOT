@@ -75,7 +75,7 @@ ASSETS_MANIFEST: dict[str, tuple[str, str]] = {
     "banner_newspaper": ("photo", ""),
 
     # === STORY & AWAKENING ANIMATIONS (GIF / MP4) ===
-    "anim_start_voyage": ("animation", ""),
+    "anim_start_voyage": ("animation", "https://files.catbox.moe/toepvg.mp4#RukaSarashina"),
     "anim_lv20_fruit": ("animation", ""),
     "anim_haki_clash": ("animation", ""),
     "anim_gear_awakening": ("animation", ""),

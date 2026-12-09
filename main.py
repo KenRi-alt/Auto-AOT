@@ -1,5 +1,6 @@
 import html
 import logging
+import traceback
 from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -105,8 +106,17 @@ async def on_shutdown(bot: Bot):
     await db.close_db()
     await bot.session.close()
 
-async def global_error_handler(event: ErrorEvent):
-    logger.exception(f"Unhandled error: {event.exception}")
+async def global_error_handler(event: ErrorEvent, bot: Bot):
+    tb = "".join(traceback.format_exception(type(event.exception), event.exception, event.exception.__traceback__))
+    logger.error(f"Unhandled error:\n{tb}")
+    if config.OWNER_ID:
+        try:
+            await bot.send_message(
+                config.OWNER_ID,
+                f"🚨 <b>BOT ERROR</b>\n<pre><code>{html.escape(tb[-1500:])}</code></pre>",
+            )
+        except Exception:
+            pass
 
 def main():
     bot = Bot(

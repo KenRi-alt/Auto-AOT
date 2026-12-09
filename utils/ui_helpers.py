@@ -1,3 +1,4 @@
+import logging
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import (
@@ -10,6 +11,8 @@ from aiogram.types import (
 )
 from utils.media_cache import get_media_file_id
 
+logger = logging.getLogger(__name__)
+
 def progress_bar(current: int, maximum: int, length: int = 10, fill: str = "█", empty: str = "░") -> str:
     if maximum <= 0:
         return empty * length
@@ -18,7 +21,6 @@ def progress_bar(current: int, maximum: int, length: int = 10, fill: str = "█"
     return (fill * filled) + (empty * (length - filled))
 
 def btn(text: str, callback_data: str | None = None, url: str | None = None, style: str | None = None) -> InlineKeyboardButton:
-    """Builds plain buttons by default; pass style='primary'|'success'|'danger' ONLY for key ~15% CTAs."""
     kwargs = {"text": text}
     if callback_data is not None:
         kwargs["callback_data"] = callback_data
@@ -35,13 +37,17 @@ async def send_with_optional_media(
     reply_markup=None,
     asset_key: str | None = None,
 ) -> Message:
-    """Sends cached photo/animation if uploaded in assets_manifest, else sends crisp HTML text."""
+    """Sends cached photo/animation; cleanly falls back to HTML text if media fails."""
     if asset_key:
-        file_id, media_type = await get_media_file_id(bot, asset_key)
-        if file_id:
-            if media_type == "animation":
-                return await bot.send_animation(chat_id=chat_id, animation=file_id, caption=text, reply_markup=reply_markup)
-            return await bot.send_photo(chat_id=chat_id, photo=file_id, caption=text, reply_markup=reply_markup)
+        try:
+            file_id, media_type = await get_media_file_id(bot, asset_key)
+            if file_id:
+                if media_type == "animation":
+                    return await bot.send_animation(chat_id=chat_id, animation=file_id, caption=text, reply_markup=reply_markup)
+                return await bot.send_photo(chat_id=chat_id, photo=file_id, caption=text, reply_markup=reply_markup)
+        except Exception as e:
+            logger.warning(f"Media send failed for {asset_key}, falling back to text: {e}")
+
     return await bot.send_message(chat_id=chat_id, text=text, reply_markup=reply_markup)
 
 async def smart_edit(
@@ -50,32 +56,37 @@ async def smart_edit(
     reply_markup: InlineKeyboardMarkup | None = None,
     asset_key: str | None = None,
 ):
-    """Safely edits either a media caption or a text message without Telegram BadRequest crashes."""
     msg = callback.message
     has_media = bool(msg.photo or msg.animation or msg.video)
 
     try:
         if has_media:
             if asset_key:
-                file_id, media_type = await get_media_file_id(callback.bot, asset_key)
-                if file_id:
-                    media = (
-                        InputMediaAnimation(media=file_id, caption=text)
-                        if media_type == "animation"
-                        else InputMediaPhoto(media=file_id, caption=text)
-                    )
-                    await msg.edit_media(media=media, reply_markup=reply_markup)
-                    return
+                try:
+                    file_id, media_type = await get_media_file_id(callback.bot, asset_key)
+                    if file_id:
+                        media = (
+                            InputMediaAnimation(media=file_id, caption=text)
+                            if media_type == "animation"
+                            else InputMediaPhoto(media=file_id, caption=text)
+                        )
+                        await msg.edit_media(media=media, reply_markup=reply_markup)
+                        return
+                except Exception as e:
+                    logger.warning(f"Media edit failed for {asset_key}: {e}")
             await msg.edit_caption(caption=text, reply_markup=reply_markup)
         else:
             if asset_key:
-                file_id, media_type = await get_media_file_id(callback.bot, asset_key)
-                if file_id:
-                    await msg.delete()
-                    await send_with_optional_media(
-                        callback.bot, msg.chat.id, text, reply_markup=reply_markup, asset_key=asset_key
-                    )
-                    return
+                try:
+                    file_id, _ = await get_media_file_id(callback.bot, asset_key)
+                    if file_id:
+                        await msg.delete()
+                        await send_with_optional_media(
+                            callback.bot, msg.chat.id, text, reply_markup=reply_markup, asset_key=asset_key
+                        )
+                        return
+                except Exception as e:
+                    logger.warning(f"Media upgrade failed for {asset_key}: {e}")
             await msg.edit_text(text=text, reply_markup=reply_markup)
     except TelegramBadRequest as e:
         if "message is not modified" not in str(e).lower():

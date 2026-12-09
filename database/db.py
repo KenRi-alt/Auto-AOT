@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS players (
     haki_armament INT DEFAULT 0,
     haki_observation INT DEFAULT 0,
     haki_conqueror INT DEFAULT 0,
+    conq_pity INT DEFAULT 0,
+    story_stage INT DEFAULT 0,
     active_pet_id TEXT DEFAULT NULL,
     crew_id BIGINT DEFAULT NULL,
     last_salary_at TIMESTAMPTZ DEFAULT NULL,
@@ -133,6 +135,8 @@ async def init_db():
         await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS fruit_draft_options TEXT[] DEFAULT NULL;")
         await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS referred_by BIGINT DEFAULT NULL;")
         await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS referral_count INT DEFAULT 0;")
+        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS conq_pity INT DEFAULT 0;")
+        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS story_stage INT DEFAULT 0;")
         rows = await conn.fetch("SELECT user_id FROM players WHERE is_banned = TRUE")
         BANNED_USERS = {r["user_id"] for r in rows}
 

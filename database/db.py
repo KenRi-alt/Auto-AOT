@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS players (
     fruit_id TEXT DEFAULT NULL,
     fruit_tier INT DEFAULT 0,
     fruit_exp BIGINT DEFAULT 0,
+    fruit_draft_options TEXT[] DEFAULT NULL,
     refused_fruit BOOLEAN DEFAULT FALSE,
     active_shard_focus TEXT DEFAULT NULL,
     weapon_id TEXT DEFAULT 'rusty_cutlass',
@@ -126,8 +127,8 @@ async def init_db():
     )
     async with pool.acquire() as conn:
         await conn.execute(SCHEMA_SQL)
-        # Ensure ban_reason exists if table was created earlier
         await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS ban_reason TEXT DEFAULT NULL;")
+        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS fruit_draft_options TEXT[] DEFAULT NULL;")
         rows = await conn.fetch("SELECT user_id FROM players WHERE is_banned = TRUE")
         BANNED_USERS = {r["user_id"] for r in rows}
 

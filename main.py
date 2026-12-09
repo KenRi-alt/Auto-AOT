@@ -12,13 +12,16 @@ import config
 from database import db
 from handlers.crews import router as crews_router
 from handlers.explore import router as explore_router
+from handlers.fight import router as fight_router
 from handlers.fruit import router as fruit_router
+from handlers.haki import router as haki_router
 from handlers.newspaper_quests import router as news_router
 from handlers.owner_sudo import router as sudo_router
 from handlers.poster import router as poster_router
 from handlers.shops_market import router as shops_router
 from handlers.social_economy import router as social_router
 from handlers.start import router as start_router
+from handlers.story import router as story_router
 from handlers.travel_gate import router as travel_router
 from middlewares.ban_check import GlobalBanMiddleware
 from middlewares.registration import RegistrationMiddleware
@@ -121,6 +124,9 @@ def main():
     dp.include_router(shops_router)
     dp.include_router(crews_router)
     dp.include_router(news_router)
+    dp.include_router(haki_router)
+    dp.include_router(story_router)
+    dp.include_router(fight_router)
 
     dp.startup.register(on_startup)
     dp.shutdown.register(on_shutdown)

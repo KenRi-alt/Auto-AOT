@@ -5,6 +5,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import ErrorEvent
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 
 import config
@@ -12,6 +13,7 @@ from database import db
 from handlers.explore import router as explore_router
 from handlers.fruit import router as fruit_router
 from handlers.owner_sudo import router as sudo_router
+from handlers.social_economy import router as social_router
 from handlers.start import router as start_router
 from handlers.travel_gate import router as travel_router
 from middlewares.ban_check import GlobalBanMiddleware
@@ -83,11 +85,14 @@ async def on_startup(bot: Bot):
                 f"🟢 <b>One Piece RPG Online!</b>\n🌐 <code>{config.WEBHOOK_URL}</code>",
             )
         except Exception as e:
-            logger.warning(f"Startup log failed: {e}")
+            logger.warning(f"Startup log failed (check -100 ID & bot admin): {e}")
 
 async def on_shutdown(bot: Bot):
     await db.close_db()
     await bot.session.close()
+
+async def global_error_handler(event: ErrorEvent):
+    logger.exception(f"Unhandled error: {event.exception}")
 
 def main():
     bot = Bot(
@@ -95,6 +100,7 @@ def main():
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher(storage=MemoryStorage())
+    dp.errors.register(global_error_handler)
 
     dp.message.middleware(GlobalBanMiddleware())
     dp.callback_query.middleware(GlobalBanMiddleware())
@@ -103,6 +109,7 @@ def main():
 
     dp.include_router(sudo_router)
     dp.include_router(start_router)
+    dp.include_router(social_router)
     dp.include_router(fruit_router)
     dp.include_router(explore_router)
     dp.include_router(travel_router)

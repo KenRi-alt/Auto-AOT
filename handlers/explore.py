@@ -5,16 +5,20 @@ from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from database import db
 from game.abil_fruits import FRUIT_ABILITIES
-from game.characters import REGION_NAMES, exp_needed
-from game.combat import ACTIVE_BATTLES, create_battle_state, execute_player_turn, format_battle_hud
+from game.characters import exp_needed
+from game.combat import (
+    ACTIVE_BATTLES,
+    create_battle_state,
+    execute_player_turn,
+    format_battle_hud,
+)
 from game.fruits import DEVIL_FRUITS, FRUIT_TIER_EXP, SHARD_FRUIT_IDS
-from game.monsters import MONSTERS, REGIONS, build_monster_instance, roll_region_monster
+from game.monsters import REGIONS, build_monster_instance, roll_region_monster
 from game.pets import PETS
 from utils.ui_helpers import btn, send_with_optional_media, smart_edit
 
 router = Router()
 
-# In-memory transient state for DM encounters & cooldowns
 PENDING_ENCOUNTERS: dict[int, dict] = {}
 ACTIVE_DEALERS: dict[int, dict] = {}
 EXPLORE_COOLDOWNS: dict[int, float] = {}
@@ -44,22 +48,29 @@ DEALER_INVENTORIES = {
 }
 
 def battle_keyboard(b: dict) -> InlineKeyboardMarkup:
-    m = b["monster"]
     fid = b["fruit_id"]
     w = b["weapon"]
     rows = [
-        [btn("⚔️ Strike", callback_data="bat:act:strike"),
-         btn(f"🗡️ {w['skill_name'][:18]}", callback_data="bat:act:weapon")]
+        [
+            btn("⚔️ Strike", callback_data="bat:act:strike"),
+            btn(f"🗡️ {w['skill_name'][:18]}", callback_data="bat:act:weapon"),
+        ]
     ]
     if fid and fid in FRUIT_ABILITIES and b["fruit_sealed_turns"] == 0:
         s1 = FRUIT_ABILITIES[fid]["sig_1"]
         ult = FRUIT_ABILITIES[fid]["ult"]
-        ult_ready = (b["fruit_tier"] >= ult["tier_req"]) and (b["charges"] >= ult["charges"]) and (b["energy"] >= ult["energy"])
-        ult_btn = (
-            btn(f"🔥 {ult['name'][:18]}", callback_data="bat:act:fruit_ult", style="danger")
-            if ult_ready
-            else btn(f"🔒 {ult['name'][:16]} ({b['charges']}/{ult['charges']}🔥)", callback_data="bat:act:fruit_ult")
+        ult_ready = (
+            b["fruit_tier"] >= ult["tier_req"]
+            and b["charges"] >= ult["charges"]
+            and b["energy"] >= ult["energy"]
         )
+        if ult_ready:
+            ult_btn = btn(f"🔥 {ult['name'][:18]}", callback_data="bat:act:fruit_ult", style="danger")
+        else:
+            ult_btn = btn(
+                f"🔒 {ult['name'][:14]} ({b['charges']}/{ult['charges']}🔥)",
+                callback_data="bat:act:fruit_ult",
+            )
         rows.append([btn(f"🍇 {s1['name'][:18]}", callback_data="bat:act:fruit_1"), ult_btn])
 
     rows.append([
@@ -85,8 +96,10 @@ def encounter_text(m: dict, region_name: str) -> str:
 
 def encounter_keyboard(uid: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [btn("⚔️ Fight", callback_data=f"exp:fight:{uid}", style="danger"),
-         btn("🎁 Rewards", callback_data=f"exp:rewards:{uid}")],
+        [
+            btn("⚔️ Fight", callback_data=f"exp:fight:{uid}", style="danger"),
+            btn("🎁 Rewards", callback_data=f"exp:rewards:{uid}"),
+        ],
         [btn("🏃 Flee", callback_data=f"exp:flee:{uid}")],
     ])
 
@@ -120,9 +133,10 @@ async def cmd_explore(message: Message):
         p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
 
     if p["jail_level"] > 0:
-        return await message.answer(f"⛓️ You are locked in <b>Impel Down Level {p['jail_level']}</b>! Use <code>/impeldown</code> to escape.")
+        return await message.answer(
+            f"⛓️ You are locked in <b>Impel Down Level {p['jail_level']}</b>!"
+        )
 
-    # Cooldown check (base 4s, reduced by Zeus pet)
     cd = 4.0
     if p["active_pet_id"] == "zeus_homie":
         cd *= (1.0 - PETS["zeus_homie"]["base_buffs"]["explore_cd_cut"])
@@ -133,10 +147,13 @@ async def cmd_explore(message: Message):
     EXPLORE_COOLDOWNS[uid] = now + cd
 
     region = p["current_region"]
-    dealer_chance = 0.10 + (PETS["news_coo"]["base_buffs"]["dealer_luck"] if p["active_pet_id"] == "news_coo" else 0.0)
+    dealer_chance = 0.10
+    if p["active_pet_id"] == "news_coo":
+        dealer_chance += PETS["news_coo"]["base_buffs"]["dealer_luck"]
+
     roll = random.random()
 
-    # 1. WANDERING UNDERGROUND DEALER (~10-15%)
+    # 1. WANDERING UNDERGROUND DEALER
     if roll < dealer_chance:
         offers = DEALER_INVENTORIES.get(region, DEALER_INVENTORIES["east_blue"])
         ACTIVE_DEALERS[uid] = {"expires": now + 180, "offers": offers, "bought": set()}
@@ -153,26 +170,29 @@ async def cmd_explore(message: Message):
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
         )
 
-    # 2. WILD GRIND PET ENCOUNTER (~12%)
+    # 2. WILD GRIND PET ENCOUNTER
     if roll < dealer_chance + 0.12:
         pet_id = random.choice(REGION_PETS.get(region, ["news_coo"]))
         pet = PETS[pet_id]
         PENDING_ENCOUNTERS[uid] = {"pet_id": pet_id}
+        bait_label = pet["bait_required"].replace("_", " ").title()
         text = (
             f"🐾 <b>WILD COMPANION SPOTTED!</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━━\n"
             f"✨ <b>{pet['name']}</b> [{pet['rarity']}]\n"
             f"📖 <i>{pet['desc']}</i>\n\n"
-            f"🕸️ Requires: <code>{pet['bait_required'].replace('_',' ').title()}</code> (Buy in /shop)\n"
+            f"🕸️ Requires: <code>{bait_label}</code> (Buy in /shop)\n"
             f"🎯 Base Tame Rate: <code>{int(pet['catch_rate']*100)}%</code>"
         )
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [btn(f"🍖 Attempt Tame", callback_data=f"exp:tame:{pet_id}", style="success")],
+            [btn("🍖 Attempt Tame", callback_data=f"exp:tame:{pet_id}", style="success")],
             [btn("👋 Leave It", callback_data="exp:dealer_leave")],
         ])
-        return await send_with_optional_media(message.bot, message.chat.id, text, reply_markup=kb, asset_key=pet["asset_key"])
+        return await send_with_optional_media(
+            message.bot, message.chat.id, text, reply_markup=kb, asset_key=pet["asset_key"]
+        )
 
-    # 3. REGIONAL LEVEL-CLAMPED MONSTER
+    # 3. REGIONAL MONSTER
     mid, spawn_lv = roll_region_monster(region, p["level"])
     await start_monster_encounter(message.bot, message.chat.id, p, mid, spawn_lv)
 
@@ -193,8 +213,10 @@ async def cb_rewards(callback: CallbackQuery):
         f"{drop_lines or '• Materials & Gear'}"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [btn("⚔️ Fight Now", callback_data=f"exp:fight:{uid}", style="danger"),
-         btn("🔙 Back", callback_data=f"exp:back:{uid}")]
+        [
+            btn("⚔️ Fight Now", callback_data=f"exp:fight:{uid}", style="danger"),
+            btn("🔙 Back", callback_data=f"exp:back:{uid}"),
+        ]
     ])
     await smart_edit(callback, text, reply_markup=kb)
     await callback.answer()
@@ -205,7 +227,11 @@ async def cb_back_encounter(callback: CallbackQuery):
     enc = PENDING_ENCOUNTERS.get(uid)
     if not enc or "monster" not in enc:
         return await callback.answer("Encounter expired.", show_alert=True)
-    await smart_edit(callback, encounter_text(enc["monster"], enc["region_name"]), reply_markup=encounter_keyboard(uid))
+    await smart_edit(
+        callback,
+        encounter_text(enc["monster"], enc["region_name"]),
+        reply_markup=encounter_keyboard(uid),
+    )
     await callback.answer()
 
 @router.callback_query(F.data.startswith("exp:flee:"))
@@ -234,7 +260,8 @@ async def cb_dealer_buy(callback: CallbackQuery):
     offer = dealer["offers"][idx]
     async with db.pool.acquire() as conn:
         row = await conn.fetchrow(
-            "UPDATE players SET berries = berries - $1 WHERE user_id = $2 AND berries >= $1 RETURNING berries, active_shard_focus",
+            "UPDATE players SET berries = berries - $1 WHERE user_id = $2 AND berries >= $1 "
+            "RETURNING berries, active_shard_focus",
             offer["price"], uid,
         )
         if not row:
@@ -246,7 +273,10 @@ async def cb_dealer_buy(callback: CallbackQuery):
             target_fid = row["active_shard_focus"] or random.choice(SHARD_FRUIT_IDS)
             item_id = f"shard_{target_fid}"
             if not row["active_shard_focus"]:
-                await conn.execute("UPDATE players SET active_shard_focus = $1 WHERE user_id = $2", target_fid, uid)
+                await conn.execute(
+                    "UPDATE players SET active_shard_focus = $1 WHERE user_id = $2",
+                    target_fid, uid,
+                )
 
         await conn.execute(
             """
@@ -271,16 +301,21 @@ async def cb_tame_pet(callback: CallbackQuery):
     bait_id = pet["bait_required"]
     async with db.pool.acquire() as conn:
         bait = await conn.fetchrow(
-            "UPDATE inventory SET quantity = quantity - 1 WHERE user_id = $1 AND item_id = $2 AND quantity >= 1 RETURNING quantity",
+            "UPDATE inventory SET quantity = quantity - 1 "
+            "WHERE user_id = $1 AND item_id = $2 AND quantity >= 1 RETURNING quantity",
             uid, bait_id,
         )
         if not bait:
-            return await callback.answer(f"🕸️ You need 1x {bait_id.replace('_',' ').title()} from /shop!", show_alert=True)
+            bait_label = bait_id.replace("_", " ").title()
+            return await callback.answer(f"🕸️ You need 1x {bait_label} from /shop!", show_alert=True)
 
         success = random.random() < pet["catch_rate"]
         if success:
             await conn.execute("INSERT INTO player_pets (user_id, pet_id) VALUES ($1, $2)", uid, pet_id)
-            await conn.execute("UPDATE players SET active_pet_id = COALESCE(active_pet_id, $1) WHERE user_id = $2", pet_id, uid)
+            await conn.execute(
+                "UPDATE players SET active_pet_id = COALESCE(active_pet_id, $1) WHERE user_id = $2",
+                pet_id, uid,
+            )
 
     PENDING_ENCOUNTERS.pop(uid, None)
     if success:
@@ -328,7 +363,8 @@ async def cb_battle_action(callback: CallbackQuery):
     if cmd == "meat":
         async with db.pool.acquire() as conn:
             meat = await conn.fetchrow(
-                "UPDATE inventory SET quantity = quantity - 1 WHERE user_id = $1 AND item_id = 'sea_meat' AND quantity >= 1 RETURNING quantity",
+                "UPDATE inventory SET quantity = quantity - 1 "
+                "WHERE user_id = $1 AND item_id = 'sea_meat' AND quantity >= 1 RETURNING quantity",
                 uid,
             )
         if not meat:
@@ -349,15 +385,14 @@ async def cb_battle_action(callback: CallbackQuery):
         await smart_edit(callback, format_battle_hud(b), reply_markup=battle_keyboard(b))
         return await callback.answer()
 
-    # === BATTLE FINISHED ===
     ACTIVE_BATTLES.pop(uid, None)
     m = b["monster"]
 
     if not b["victory"]:
-        # High Stakes: Lose 10% pocket Berries on KO
         async with db.pool.acquire() as conn:
             row = await conn.fetchrow(
-                "UPDATE players SET berries = GREATEST(0, berries - (berries / 10)) WHERE user_id = $1 RETURNING berries",
+                "UPDATE players SET berries = GREATEST(0, berries - (berries / 10)) "
+                "WHERE user_id = $1 RETURNING berries",
                 uid,
             )
         await smart_edit(
@@ -367,7 +402,9 @@ async def cb_battle_action(callback: CallbackQuery):
             f"▸ Dropped <code>10%</code> pocket Berries washing ashore.\n"
             f"▸ Remaining Pocket: <code>{row['berries']:,} ฿</code>\n\n"
             f"<i>Tip: Watch enemy Telegraphs and use Guard or Observation Parry!</i>",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[btn("⚔️ Explore Again", callback_data="exp:again")]]),
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[btn("⚔️ Explore Again", callback_data="exp:again")]]
+            ),
         )
         return await callback.answer("Defeated!")
 
@@ -394,19 +431,20 @@ async def cb_battle_action(callback: CallbackQuery):
     bounty_add = m["bounty_gain"] if b["faction"] in ("pirate", "revolutionary") else 0
 
     dropped_msgs = []
-    shard_drop_id = None
 
     async with db.pool.acquire() as conn:
         p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
 
-        # Roll Monster Drop Table
         for item_id, item_name, chance in m["drops"]:
             if item_id == "fruit_shard_roll":
                 eff_chance = chance * shard_mult
                 if random.random() < eff_chance:
                     shard_drop_id = p["active_shard_focus"] or random.choice(SHARD_FRUIT_IDS)
                     if not p["active_shard_focus"]:
-                        await conn.execute("UPDATE players SET active_shard_focus = $1 WHERE user_id = $2", shard_drop_id, uid)
+                        await conn.execute(
+                            "UPDATE players SET active_shard_focus = $1 WHERE user_id = $2",
+                            shard_drop_id, uid,
+                        )
                     await conn.execute(
                         """
                         INSERT INTO inventory (user_id, item_id, item_type, quantity)
@@ -415,7 +453,8 @@ async def cb_battle_action(callback: CallbackQuery):
                         """,
                         uid, f"shard_{shard_drop_id}",
                     )
-                    dropped_msgs.append(f"💎 <b>SHARD DROP!</b> {DEVIL_FRUITS[shard_drop_id]['name']} (Magnet Locked!)")
+                    f_name = DEVIL_FRUITS[shard_drop_id]["name"]
+                    dropped_msgs.append(f"💎 <b>SHARD DROP!</b> {f_name} (Magnet Locked!)")
             else:
                 if random.random() < min(1.0, chance * drop_mult):
                     itype = "weapon" if item_id == "seastone_jitte" else "material"
@@ -429,7 +468,6 @@ async def cb_battle_action(callback: CallbackQuery):
                     )
                     dropped_msgs.append(item_name)
 
-        # Level Up Loop
         new_lv = p["level"]
         new_exp = p["exp"] + final_exp
         gained_pts = 0
@@ -444,4 +482,93 @@ async def cb_battle_action(callback: CallbackQuery):
             gained_pts += pts
 
         if new_lv > p["level"]:
-            lv_notes.append(f"🆙 <b>LEVEL UP!</b> Lv.{p['level']} → <b>Lv.{new_lv}</b> (+{gained_pts} Stat Points
+            old_lv = p["level"]
+            lv_notes.append(f"🆙 <b>LEVEL UP!</b> Lv.{old_lv} → <b>Lv.{new_lv}</b> (+{gained_pts} Pts)")
+            if old_lv < 25 <= new_lv:
+                lv_notes.append("🍇 <b>UNLOCKED:</b> Type <code>/fruit</code> for your 1-of-3 Draft!")
+            if old_lv < 60 <= new_lv:
+                lv_notes.append("⚡ <b>NEW WORLD AWAKENING:</b> Level 60 reached! Haki unlocked!")
+
+        unlocked = list(p["unlocked_regions"] or ["east_blue"])
+        gate_note = ""
+        if m["is_gate"]:
+            for reg_id, reg_data in REGIONS.items():
+                if reg_data["gate_boss"] == m["id"] and reg_data["next_region"]:
+                    nxt = reg_data["next_region"]
+                    if nxt not in unlocked:
+                        unlocked.append(nxt)
+                        nxt_name = REGIONS[nxt]["name"]
+                        gate_note = f"\n🚪 <b>GATE CLEARED!</b> Unlocked <b>{nxt_name}</b>! Use <code>/travel</code>!"
+                        headline = f"{p['epithet']} {p['character_name']} defeated {m['name']} and reached {nxt_name}!"
+                        await conn.execute(
+                            "INSERT INTO world_news (category, headline) VALUES ('gate', $1)",
+                            headline,
+                        )
+
+        f_exp = p["fruit_exp"]
+        f_tier = p["fruit_tier"]
+        if p["fruit_id"]:
+            pet_f_mult = 1.25 if p["active_pet_id"] == "zeus_homie" else 1.0
+            f_exp += int((final_exp * 0.35) * pet_f_mult)
+            while f_tier < 4 and f_exp >= FRUIT_TIER_EXP.get(f_tier + 1, 9999999):
+                f_tier += 1
+                lv_notes.append(f"🍇 <b>FRUIT TIER UP!</b> Mastery reached <b>Tier {f_tier}</b>!")
+
+        await conn.execute(
+            """
+            UPDATE players
+            SET level = $1, exp = $2, stat_points = stat_points + $3,
+                berries = berries + $4, bounty = bounty + $5,
+                unlocked_regions = $6, fruit_exp = $7, fruit_tier = $8
+            WHERE user_id = $9
+            """,
+            new_lv, new_exp, gained_pts, final_berries, bounty_add, unlocked, f_exp, f_tier, uid,
+        )
+
+        await conn.execute(
+            """
+            INSERT INTO player_quests (user_id, quest_id, period_type, progress, target, reset_date)
+            VALUES ($1, 'daily_hunts', 'daily', 1, 10, (NOW() AT TIME ZONE 'UTC')::DATE)
+            ON CONFLICT (user_id, quest_id) DO UPDATE
+            SET progress = CASE
+                WHEN player_quests.reset_date < (NOW() AT TIME ZONE 'UTC')::DATE THEN 1
+                ELSE LEAST(player_quests.target, player_quests.progress + 1)
+            END,
+            claimed = CASE
+                WHEN player_quests.reset_date < (NOW() AT TIME ZONE 'UTC')::DATE THEN FALSE
+                ELSE player_quests.claimed
+            END,
+            reset_date = (NOW() AT TIME ZONE 'UTC')::DATE
+            """,
+            uid,
+        )
+
+    pet_bonus_block = f"\n🐾 <b>PET ({pet['name']}):</b> Grind boosts applied!" if pet else ""
+    loot_block = "\n📦 <b>LOOT:</b> " + ", ".join(dropped_msgs) if dropped_msgs else ""
+    lv_block = ("\n\n" + "\n".join(lv_notes)) if lv_notes else ""
+    bounty_line = f"  |  📜 Bounty: +{bounty_add:,}" if bounty_add else ""
+
+    await smart_edit(
+        callback,
+        f"🏆 <b>VICTORY — {m['name'].upper()} DEFEATED!</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"• 💰 Berries: <code>+{final_berries:,} ฿</code>\n"
+        f"• ✨ EXP: <code>+{final_exp:,}</code>{bounty_line}"
+        f"{pet_bonus_block}{loot_block}{gate_note}{lv_block}",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[[btn("⚔️ Explore Again", callback_data="exp:again", style="primary")]]
+        ),
+    )
+    await callback.answer("🏆 Victory!")
+
+@router.callback_query(F.data == "exp:again")
+async def cb_explore_again(callback: CallbackQuery):
+    uid = callback.from_user.id
+    if uid in ACTIVE_BATTLES and not ACTIVE_BATTLES[uid]["finished"]:
+        return await callback.answer("Finish your active battle first!", show_alert=True)
+    async with db.pool.acquire() as conn:
+        p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
+    mid, spawn_lv = roll_region_monster(p["current_region"], p["level"])
+    await callback.message.delete()
+    await start_monster_encounter(callback.bot, callback.message.chat.id, p, mid, spawn_lv)
+    await callback.answer()

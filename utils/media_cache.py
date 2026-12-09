@@ -34,6 +34,12 @@ async def save_cached_file_id(asset_key: str, media_type: str, source_url: str, 
         )
     db.MEDIA_RAM_CACHE[asset_key] = (file_id, media_type)
 
+async def delete_cached_asset(asset_key: str) -> bool:
+    db.MEDIA_RAM_CACHE.pop(asset_key, None)
+    async with db.pool.acquire() as conn:
+        res = await conn.execute("DELETE FROM media_assets WHERE asset_key = $1", asset_key)
+    return res != "DELETE 0"
+
 async def cache_single_asset(bot: Bot, asset_key: str, media_type: str, catbox_url: str) -> str:
     clean_url = catbox_url.split("#")[0].strip()
     raw_bytes, ext = await download_bytes(clean_url)
@@ -77,7 +83,7 @@ async def get_media_file_id(bot: Bot, asset_key: str) -> tuple[str | None, str]:
         db.MEDIA_RAM_CACHE[asset_key] = (row["telegram_file_id"], row["media_type"])
         return row["telegram_file_id"], row["media_type"]
 
-    if row and row["catbox_url"]:
+    if row and row["catbox_url"] and row["catbox_url"] != "telegram_direct":
         file_id = await cache_single_asset(bot, asset_key, row["media_type"], row["catbox_url"])
         return file_id, row["media_type"]
 
@@ -100,11 +106,15 @@ async def sync_all_assets(bot: Bot) -> tuple[int, int, list[str]]:
 
     for key, (m_type, url) in ASSETS_MANIFEST.items():
         clean_url = url.split("#")[0].strip()
+        row = existing_map.get(key)
+
         if not clean_url:
+            # If user cleared a Catbox link back to "", remove old Catbox cache (keep telegram_direct uploads!)
+            if row and row["catbox_url"] != "telegram_direct":
+                await delete_cached_asset(key)
             skipped_empty += 1
             continue
 
-        row = existing_map.get(key)
         if row and row["telegram_file_id"] and row["catbox_url"] == clean_url:
             db.MEDIA_RAM_CACHE[key] = (row["telegram_file_id"], m_type)
             continue

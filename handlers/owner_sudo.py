@@ -27,7 +27,7 @@ from handlers.fight import ACTIVE_PVP, PENDING_FIGHTS
 from handlers.story import STORY_BATTLES
 from middlewares.registration import REGISTERED_CACHE
 from utils.assets_manifest import ASSETS_MANIFEST
-from utils.media_cache import cache_single_asset, sync_all_assets
+from utils.media_cache import cache_single_asset, save_cached_file_id, sync_all_assets
 from utils.ui_helpers import btn, progress_bar
 
 router = Router()
@@ -58,9 +58,6 @@ async def log_admin(bot: Bot, text: str):
         except Exception:
             pass
 
-# ==========================================
-# REUSABLE CORE DIAGNOSTIC EXECUTORS
-# ==========================================
 async def exec_ping(bot: Bot, chat_id: int):
     t0 = time.perf_counter()
     msg = await bot.send_message(chat_id, "⚡ <i>Probing Grand Line network nodes...</i>")
@@ -188,23 +185,25 @@ async def exec_backup(bot: Bot, chat_id: int, fallback_uid: int):
     await status_msg.edit_text(f"✅ <b>Backup Secured!</b> (<code>{len(gz_bytes)/1024:.1f} KB</code>)")
 
 async def exec_syncassets(bot: Bot, chat_id: int):
-    msg = await bot.send_message(chat_id, "⏳ <i>Syncing Catbox links into Telegram Storage Channel...</i>")
-    synced, empty, failed = await sync_all_assets(bot)
+    msg = await bot.send_message(chat_id, "⏳ <i>Downloading & caching Catbox links...</i>")
+    synced, empty, failures = await sync_all_assets(bot)
+    err_block = ""
+    if failures:
+        err_lines = "\n".join(f"• {html.escape(x)}" for x in failures[:10])
+        err_block = f"\n\n<blockquote expandable><b>Error Details:</b>\n{err_lines}</blockquote>"
+
     await msg.edit_text(
         f"┏━━ 🖼️ <b>ASSET SYNC REPORT</b> ━━┓\n"
         f"◈ <b>Newly Cached:</b> <code>{synced}</code>\n"
         f"◈ <b>Empty Manifest Slots:</b> <code>{empty}</code>\n"
-        f"◈ <b>Failed:</b> <code>{failed}</code>\n"
+        f"◈ <b>Failed:</b> <code>{len(failures)}</code>{err_block}\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━┛"
     )
 
-# ==========================================
-# /dev — SOVEREIGN DEVELOPER CONSOLE (OWNER ONLY)
-# ==========================================
 @router.message(Command("dev"))
 async def cmd_dev(message: Message):
     if not is_owner(message.from_user.id):
-        return  # Completely silent to everyone else!
+        return
 
     text = (
         "┏━━ 👑 <b>SOVEREIGN GOD CONSOLE (/dev)</b> ━━┓\n"
@@ -213,20 +212,12 @@ async def cmd_dev(message: Message):
         "• <code>/ping</code> • <code>/sys</code> • <code>/users</code> • <code>/dbinfo</code>\n"
         "• <code>/eval &lt;python&gt;</code> • <code>/clearbattles</code> • <code>/maint &lt;on|off&gt;</code>\n\n"
         "▸ <b>PLAYER MANIPULATION</b>\n"
-        "• <code>/inspect &lt;id|reply&gt;</code> — Full player X-Ray\n"
-        "• <code>/add &lt;id|reply&gt; &lt;field|item&gt; &lt;amt&gt;</code>\n"
-        "• <code>/set &lt;id|reply&gt; &lt;level|fruit|weapon|region|haki&gt; &lt;val&gt;</code>\n"
-        "• <code>/refund &lt;id&gt; &lt;what&gt; &lt;amt&gt; &lt;reason&gt;</code>\n"
-        "• <code>/resetuser &lt;id|reply&gt;</code> — Full character wipe\n\n"
+        "• <code>/inspect &lt;id|reply&gt;</code> • <code>/add</code> • <code>/set</code> • <code>/refund</code> • <code>/resetuser</code>\n\n"
         "▸ <b>WORLD, JUSTICE & MEDIA</b>\n"
         "• <code>/sunday &lt;on|off&gt;</code> • <code>/spawnyonko &lt;id&gt;</code> • <code>/news &lt;text&gt;</code>\n"
         "• <code>/gban</code> • <code>/ungban</code> • <code>/jail</code> • <code>/unjail</code> • <code>/sudo</code>\n"
-        "• <code>/addasset</code> • <code>/syncassets</code> • <code>/backup</code> • <code>/broadcast</code>\n\n"
-        "<blockquote expandable>"
-        "<b>/add Fields:</b> berries, bank, exp (auto-levels!), level, pts, bounty, infamy, "
-        "fruit_exp, str, vit, spd, int, acc, will, or any pet/weapon/fruit/shop ID.\n"
-        "<b>/broadcast:</b> Send text OR reply to any photo/GIF/post!"
-        "</blockquote>\n"
+        "• <code>/addasset &lt;key&gt;</code> <i>(reply to ANY photo/GIF or pass Catbox URL!)</i>\n"
+        "• <code>/syncassets</code> • <code>/backup</code> • <code>/broadcast</code>\n"
         "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━┛"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -256,9 +247,6 @@ async def cb_dev_panel(callback: CallbackQuery):
     elif act == "sync":
         await exec_syncassets(callback.bot, chat_id)
 
-# ==========================================
-# /eval — ASYNC PYTHON EVALUATOR (OWNER ONLY)
-# ==========================================
 @router.message(Command("eval"))
 async def cmd_eval(message: Message):
     if not is_owner(message.from_user.id):
@@ -274,16 +262,8 @@ async def cmd_eval(message: Message):
             code = code[:-3].strip()
 
     env = {
-        "bot": message.bot,
-        "message": message,
-        "msg": message,
-        "reply": message.reply_to_message,
-        "db": db,
-        "pool": db.pool,
-        "config": config,
-        "os": os,
-        "json": json,
-        "asyncio": asyncio,
+        "bot": message.bot, "message": message, "msg": message, "reply": message.reply_to_message,
+        "db": db, "pool": db.pool, "config": config, "os": os, "json": json, "asyncio": asyncio,
     }
 
     indented = "\n".join(f"    {line}" for line in code.splitlines())
@@ -306,7 +286,6 @@ async def cmd_eval(message: Message):
     if len(result) > 3500:
         doc = BufferedInputFile(result.encode("utf-8"), filename="eval_output.txt")
         return await message.reply_document(doc, caption=f"🐍 <b>Eval Output</b> (<code>{ms:.1f} ms</code>)")
-
     await message.reply(f"🐍 <b>SOVEREIGN EVAL</b> (<code>{ms:.1f} ms</code>)\n<pre><code>{html.escape(result)}</code></pre>")
 
 @router.message(Command("ping"))
@@ -339,9 +318,6 @@ async def cmd_syncassets(message: Message):
     if is_owner(message.from_user.id):
         await exec_syncassets(message.bot, message.chat.id)
 
-# ==========================================
-# PLAYER MANIPULATION (/add, /set, /inspect, /resetuser, /refund)
-# ==========================================
 @router.message(Command("add"))
 async def cmd_add(message: Message):
     if not is_owner(message.from_user.id):
@@ -358,7 +334,7 @@ async def cmd_add(message: Message):
             "┏━━ ⚡ <b>/add USAGE</b> ━━┓\n"
             "<code>/add &lt;id|reply&gt; &lt;field|item&gt; &lt;amt&gt;</code>\n"
             "▸ <b>Fields:</b> <code>berries, bank, exp, level, pts, bounty, infamy, fruit_exp, str, vit, spd, int, acc, will</code>\n"
-            "▸ <b>Items:</b> Any Pet ID, Weapon ID, Fruit ID (gives shards), or Shop Item ID\n"
+            "▸ <b>Items:</b> Any Pet ID, Weapon ID, Fruit ID, or Shop Item ID\n"
             "┗━━━━━━━━━━━━━━━━━━┛"
         )
 
@@ -559,9 +535,6 @@ async def cmd_refund(message: Message):
     await log_admin(message.bot, f"💸 <b>REFUND</b> → <code>{target_id}</code> | <code>+{amount:,} {what}</code> | {html.escape(reason)}")
     await message.reply(f"✅ Refunded <code>{amount:,} {what}</code> to <code>{target_id}</code>.")
 
-# ==========================================
-# WORLD EVENTS, MODERATION, ASSETS & BROADCAST
-# ==========================================
 @router.message(Command("clearbattles"))
 async def cmd_clear_battles(message: Message):
     if not is_sudo(message.from_user.id):
@@ -734,13 +707,39 @@ async def cmd_addasset(message: Message):
     if not is_owner(message.from_user.id):
         return
     parts = message.text.split(maxsplit=3)
+
+    # Shortcut: Reply directly to ANY Telegram Photo or GIF/Animation with `/addasset <key>`!
+    if message.reply_to_message and len(parts) == 2:
+        key = parts[1].strip()
+        rep = message.reply_to_message
+        if rep.photo:
+            fid = rep.photo[-1].file_id
+            m_type = "photo"
+        elif rep.animation:
+            fid = rep.animation.file_id
+            m_type = "animation"
+        elif rep.video:
+            fid = rep.video.file_id
+            m_type = "animation"
+        else:
+            return await message.reply("❌ Reply to a Photo or GIF!")
+        await save_cached_file_id(key, m_type, "telegram_direct", fid)
+        return await message.reply(f"✅ <b>Instant Cached</b> <code>{key}</code> [{m_type}]!")
+
     if len(parts) != 4:
-        return await message.reply("Usage: <code>/addasset &lt;key&gt; &lt;photo|animation&gt; &lt;catbox_url&gt;</code>")
+        return await message.reply(
+            "🖼️ <b>/addasset USAGE</b>\n"
+            "• <b>Easy (Mobile):</b> Reply to ANY photo/GIF with <code>/addasset &lt;key&gt;</code>\n"
+            "• <b>Catbox URL:</b> <code>/addasset &lt;key&gt; &lt;photo|animation&gt; &lt;url&gt;</code>"
+        )
     _, key, m_type, url = parts
     if m_type not in ("photo", "animation"):
         return await message.reply("Type must be <code>photo</code> or <code>animation</code>.")
-    file_id = await cache_single_asset(message.bot, key, m_type, url.strip())
-    await message.reply(f"✅ <b>Cached</b> <code>{key}</code>!\n<code>{file_id}</code>")
+    try:
+        file_id = await cache_single_asset(message.bot, key, m_type, url.strip())
+        await message.reply(f"✅ <b>Cached</b> <code>{key}</code>!\n<code>{file_id}</code>")
+    except Exception as e:
+        await message.reply(f"❌ Failed caching <code>{key}</code>: <code>{html.escape(str(e))}</code>")
 
 @router.message(Command("broadcast"))
 async def cmd_broadcast(message: Message):

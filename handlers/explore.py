@@ -2,7 +2,13 @@ import random
 import time
 from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+)
 from database import db
 from game.abil_fruits import FRUIT_ABILITIES
 from game.characters import exp_needed
@@ -15,6 +21,7 @@ from game.combat import (
 from game.fruits import DEVIL_FRUITS, FRUIT_TIER_EXP, SHARD_FRUIT_IDS
 from game.monsters import REGIONS, build_monster_instance, roll_region_monster
 from game.pets import PETS
+from handlers.start import dm_dock_keyboard
 from utils.ui_helpers import btn, send_with_optional_media, smart_edit
 
 router = Router()
@@ -46,6 +53,29 @@ DEALER_INVENTORIES = {
         {"id": "random_shard", "type": "shard", "name": "✨ Smuggled Mythical Shard (x1)", "qty": 1, "price": 650000},
     ],
 }
+
+def grind_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text="/explore")]],
+        resize_keyboard=True,
+        is_persistent=True,
+    )
+
+@router.message(Command("open"))
+async def cmd_open_grind(message: Message):
+    if message.chat.type != "private":
+        return await message.reply("🔒 Use <code>/open</code> in Private Chat for grinding mode.")
+    await message.answer(
+        "⚔️ <b>Grind Deck Opened!</b> Tap <code>/explore</code> below to hunt nonstop.\n"
+        "<i>Use /close anytime to bring back your full menu dock.</i>",
+        reply_markup=grind_keyboard(),
+    )
+
+@router.message(Command("close"))
+async def cmd_close_grind(message: Message):
+    if message.chat.type != "private":
+        return
+    await message.answer("🧭 <b>Restored Captain's Dock.</b>", reply_markup=dm_dock_keyboard())
 
 def battle_keyboard(b: dict) -> InlineKeyboardMarkup:
     fid = b["fruit_id"]
@@ -153,7 +183,6 @@ async def cmd_explore(message: Message):
 
     roll = random.random()
 
-    # 1. WANDERING UNDERGROUND DEALER
     if roll < dealer_chance:
         offers = DEALER_INVENTORIES.get(region, DEALER_INVENTORIES["east_blue"])
         ACTIVE_DEALERS[uid] = {"expires": now + 180, "offers": offers, "bought": set()}
@@ -170,7 +199,6 @@ async def cmd_explore(message: Message):
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
         )
 
-    # 2. WILD GRIND PET ENCOUNTER
     if roll < dealer_chance + 0.12:
         pet_id = random.choice(REGION_PETS.get(region, ["news_coo"]))
         pet = PETS[pet_id]
@@ -192,7 +220,6 @@ async def cmd_explore(message: Message):
             message.bot, message.chat.id, text, reply_markup=kb, asset_key=pet["asset_key"]
         )
 
-    # 3. REGIONAL MONSTER
     mid, spawn_lv = roll_region_monster(region, p["level"])
     await start_monster_encounter(message.bot, message.chat.id, p, mid, spawn_lv)
 
@@ -401,14 +428,10 @@ async def cb_battle_action(callback: CallbackQuery):
             f"━━━━━━━━━━━━━━━━━━━━━\n"
             f"▸ Dropped <code>10%</code> pocket Berries washing ashore.\n"
             f"▸ Remaining Pocket: <code>{row['berries']:,} ฿</code>\n\n"
-            f"<i>Tip: Watch enemy Telegraphs and use Guard or Observation Parry!</i>",
-            reply_markup=InlineKeyboardMarkup(
-                inline_keyboard=[[btn("⚔️ Explore Again", callback_data="exp:again")]]
-            ),
+            f"<i>Tip: Use /open for fast /explore grinding!</i>",
         )
         return await callback.answer("Defeated!")
 
-    # === VICTORY REWARDS & PET BONUSES ===
     b_min, b_max = m["berries_range"]
     base_berries = random.randint(b_min, b_max)
     base_exp = m["exp"]
@@ -555,20 +578,5 @@ async def cb_battle_action(callback: CallbackQuery):
         f"• 💰 Berries: <code>+{final_berries:,} ฿</code>\n"
         f"• ✨ EXP: <code>+{final_exp:,}</code>{bounty_line}"
         f"{pet_bonus_block}{loot_block}{gate_note}{lv_block}",
-        reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=[[btn("⚔️ Explore Again", callback_data="exp:again", style="primary")]]
-        ),
     )
     await callback.answer("🏆 Victory!")
-
-@router.callback_query(F.data == "exp:again")
-async def cb_explore_again(callback: CallbackQuery):
-    uid = callback.from_user.id
-    if uid in ACTIVE_BATTLES and not ACTIVE_BATTLES[uid]["finished"]:
-        return await callback.answer("Finish your active battle first!", show_alert=True)
-    async with db.pool.acquire() as conn:
-        p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
-    mid, spawn_lv = roll_region_monster(p["current_region"], p["level"])
-    await callback.message.delete()
-    await start_monster_encounter(callback.bot, callback.message.chat.id, p, mid, spawn_lv)
-    await callback.answer()

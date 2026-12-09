@@ -32,9 +32,15 @@ async def cache_single_asset(bot: Bot, asset_key: str, media_type: str, catbox_u
             """,
             asset_key, media_type, catbox_url, file_id,
         )
+    db.MEDIA_RAM_CACHE[asset_key] = (file_id, media_type)
     return file_id
 
 async def get_media_file_id(bot: Bot, asset_key: str) -> tuple[str | None, str]:
+    # 1. Instant 0.01ms RAM hit!
+    if asset_key in db.MEDIA_RAM_CACHE:
+        return db.MEDIA_RAM_CACHE[asset_key]
+
+    # 2. Fallback DB check
     async with db.pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT media_type, catbox_url, telegram_file_id FROM media_assets WHERE asset_key = $1",
@@ -42,6 +48,7 @@ async def get_media_file_id(bot: Bot, asset_key: str) -> tuple[str | None, str]:
         )
 
     if row and row["telegram_file_id"]:
+        db.MEDIA_RAM_CACHE[asset_key] = (row["telegram_file_id"], row["media_type"])
         return row["telegram_file_id"], row["media_type"]
 
     if row and row["catbox_url"]:
@@ -57,7 +64,6 @@ async def get_media_file_id(bot: Bot, asset_key: str) -> tuple[str | None, str]:
     return None, "photo"
 
 async def sync_all_assets(bot: Bot) -> tuple[int, int, int]:
-    """Syncs all non-empty URLs from ASSETS_MANIFEST not yet cached in DB."""
     synced = 0
     skipped_empty = 0
     failed = 0
@@ -74,12 +80,13 @@ async def sync_all_assets(bot: Bot) -> tuple[int, int, int]:
 
         row = existing_map.get(key)
         if row and row["telegram_file_id"] and row["catbox_url"] == url:
+            db.MEDIA_RAM_CACHE[key] = (row["telegram_file_id"], m_type)
             continue
 
         try:
             await cache_single_asset(bot, key, m_type, url)
             synced += 1
-            await asyncio.sleep(0.4)  # Respect Telegram Storage Channel rate limits
+            await asyncio.sleep(0.4)
         except Exception:
             failed += 1
 

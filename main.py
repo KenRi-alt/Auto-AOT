@@ -14,6 +14,7 @@ from handlers.owner_sudo import router as sudo_router
 from middlewares.ban_check import GlobalBanMiddleware
 
 logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 base_router = Router()
 
 @base_router.message(CommandStart())
@@ -34,7 +35,7 @@ async def cmd_start(message: Message):
     await message.answer(
         "🏴‍☠️ <b>ONE PIECE RPG</b>\n"
         "<i>Set sail across East Blue, Paradise & the New World.</i>\n\n"
-        "✅ <b>System Online:</b> Webhook, Supabase 2GB & God Tools ready.\n"
+        "✅ <b>System Online:</b> Webhook, Supabase DB & God Tools ready.\n"
         "📌 Next: Paste your monster/region pics into <code>utils/assets_manifest.py</code> and run <code>/syncassets</code>."
     )
 
@@ -85,19 +86,29 @@ async def keepalive_check(request: web.Request):
 
 async def on_startup(bot: Bot):
     await db.init_db()
-    await bot.set_webhook(
-        url=f"{config.WEBHOOK_URL}/webhook",
-        secret_token=config.WEBHOOK_SECRET,
-        drop_pending_updates=True,
-    )
+    if config.WEBHOOK_URL.startswith("https://"):
+        webhook_target = f"{config.WEBHOOK_URL}/webhook"
+        await bot.set_webhook(
+            url=webhook_target,
+            secret_token=config.WEBHOOK_SECRET,
+            drop_pending_updates=True,
+        )
+        logger.info(f"Webhook set to {webhook_target}")
+    else:
+        logger.warning(f"WEBHOOK_URL missing or invalid ({config.WEBHOOK_URL!r}) — skipping set_webhook.")
+
     if config.LOG_CHANNEL_ID:
         try:
-            await bot.send_message(config.LOG_CHANNEL_ID, "🟢 <b>One Piece RPG Online!</b> (Supabase + Webhook active)")
-        except Exception:
-            pass
+            await bot.send_message(
+                config.LOG_CHANNEL_ID,
+                f"🟢 <b>One Piece RPG Online!</b>\n🌐 Webhook: <code>{config.WEBHOOK_URL or 'Not set yet'}</code>",
+            )
+        except Exception as e:
+            logger.warning(f"Could not send startup log to LOG_CHANNEL_ID: {e}")
 
 async def on_shutdown(bot: Bot):
     await db.close_db()
+    await bot.session.close()
 
 def main():
     bot = Bot(

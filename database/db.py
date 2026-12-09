@@ -1,8 +1,12 @@
+import json
+import time
 import asyncpg
 import config
 
 pool: asyncpg.Pool | None = None
 BANNED_USERS: set[int] = set()
+MEDIA_RAM_CACHE: dict[str, tuple[str, str]] = {}
+MAINTENANCE_MODE: bool = False
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS players (
@@ -122,7 +126,7 @@ CREATE INDEX IF NOT EXISTS idx_news_date ON world_news(utc_date);
 """
 
 async def init_db():
-    global pool, BANNED_USERS
+    global pool, BANNED_USERS, MEDIA_RAM_CACHE, MAINTENANCE_MODE
     pool = await asyncpg.create_pool(
         dsn=config.DATABASE_URL,
         min_size=config.DB_POOL_MIN,
@@ -137,8 +141,31 @@ async def init_db():
         await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS referral_count INT DEFAULT 0;")
         await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS conq_pity INT DEFAULT 0;")
         await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS story_stage INT DEFAULT 0;")
-        rows = await conn.fetch("SELECT user_id FROM players WHERE is_banned = TRUE")
-        BANNED_USERS = {r["user_id"] for r in rows}
+
+        banned_rows = await conn.fetch("SELECT user_id FROM players WHERE is_banned = TRUE")
+        BANNED_USERS = {r["user_id"] for r in banned_rows}
+
+        media_rows = await conn.fetch(
+            "SELECT asset_key, telegram_file_id, media_type FROM media_assets WHERE telegram_file_id IS NOT NULL"
+        )
+        MEDIA_RAM_CACHE = {r["asset_key"]: (r["telegram_file_id"], r["media_type"]) for r in media_rows}
+
+        maint_raw = await conn.fetchval("SELECT value FROM world_state WHERE key = 'maintenance'")
+        if maint_raw:
+            m = json.loads(maint_raw) if isinstance(maint_raw, str) else maint_raw
+            MAINTENANCE_MODE = bool(m.get("on", False))
+
+        sudo_raw = await conn.fetchval("SELECT value FROM world_state WHERE key = 'dynamic_sudos'")
+        if sudo_raw:
+            s = json.loads(sudo_raw) if isinstance(sudo_raw, str) else sudo_raw
+            for uid in s.get("ids", []):
+                config.SUDO_IDS.add(int(uid))
+
+async def get_db_ping_ms() -> float:
+    t0 = time.perf_counter()
+    async with pool.acquire() as conn:
+        await conn.fetchval("SELECT 1")
+    return (time.perf_counter() - t0) * 1000.0
 
 async def keep_supabase_alive():
     if not pool:

@@ -11,7 +11,8 @@ SUDO_COMMANDS = {
     "/dev", "/sys", "/ping", "/eval", "/users", "/dbinfo",
     "/inspect", "/resetuser", "/clearbattles", "/maint", "/sudo", "/news",
     "/gban", "/ungban", "/add", "/set", "/refund", "/sunday", "/spawnyonko",
-    "/jail", "/unjail", "/addasset", "/syncassets", "/backup", "/broadcast"
+    "/jail", "/unjail", "/addasset", "/delasset", "/assets", "/syncassets",
+    "/backup", "/broadcast"
 }
 
 class RegistrationMiddleware(BaseMiddleware):

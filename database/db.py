@@ -1,0 +1,165 @@
+import asyncpg
+import config
+
+pool: asyncpg.Pool | None = None
+BANNED_USERS: set[int] = set()
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS players (
+    user_id BIGINT PRIMARY KEY,
+    username TEXT,
+    character_name TEXT NOT NULL,
+    epithet TEXT DEFAULT 'Rookie',
+    race TEXT NOT NULL,
+    faction TEXT NOT NULL,
+    level INT DEFAULT 1,
+    exp BIGINT DEFAULT 0,
+    stat_points INT DEFAULT 0,
+    berries BIGINT DEFAULT 500,
+    bank_berries BIGINT DEFAULT 0,
+    bounty BIGINT DEFAULT 0,
+    criminality INT DEFAULT 0,
+    current_region TEXT DEFAULT 'east_blue',
+    unlocked_regions TEXT[] DEFAULT ARRAY['east_blue'],
+    str_stat INT DEFAULT 5,
+    vit_stat INT DEFAULT 5,
+    spd_stat INT DEFAULT 5,
+    int_stat INT DEFAULT 5,
+    acc_stat INT DEFAULT 5,
+    will_stat INT DEFAULT 5,
+    fruit_id TEXT DEFAULT NULL,
+    fruit_tier INT DEFAULT 0,
+    fruit_exp BIGINT DEFAULT 0,
+    refused_fruit BOOLEAN DEFAULT FALSE,
+    active_shard_focus TEXT DEFAULT NULL,
+    weapon_id TEXT DEFAULT 'rusty_cutlass',
+    weapon_upgrade INT DEFAULT 0,
+    is_black_blade BOOLEAN DEFAULT FALSE,
+    haki_armament INT DEFAULT 0,
+    haki_observation INT DEFAULT 0,
+    haki_conqueror INT DEFAULT 0,
+    active_pet_id TEXT DEFAULT NULL,
+    crew_id BIGINT DEFAULT NULL,
+    last_salary_at TIMESTAMPTZ DEFAULT NULL,
+    jail_level INT DEFAULT 0,
+    jail_until TIMESTAMPTZ DEFAULT NULL,
+    is_banned BOOLEAN DEFAULT FALSE,
+    ban_reason TEXT DEFAULT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory (
+    id SERIAL PRIMARY KEY,
+    user_id BIGINT REFERENCES players(user_id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL,
+    item_type TEXT NOT NULL,
+    quantity INT DEFAULT 1,
+    meta JSONB DEFAULT '{}'::jsonb,
+    UNIQUE(user_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS player_pets (
+    id SERIAL PRIMARY KEY,
+    user_id BIGINT REFERENCES players(user_id) ON DELETE CASCADE,
+    pet_id TEXT NOT NULL,
+    level INT DEFAULT 1,
+    exp BIGINT DEFAULT 0,
+    loyalty INT DEFAULT 100
+);
+
+CREATE TABLE IF NOT EXISTS player_quests (
+    user_id BIGINT REFERENCES players(user_id) ON DELETE CASCADE,
+    quest_id TEXT NOT NULL,
+    period_type TEXT NOT NULL,
+    progress INT DEFAULT 0,
+    target INT NOT NULL,
+    claimed BOOLEAN DEFAULT FALSE,
+    reset_date DATE DEFAULT (NOW() AT TIME ZONE 'UTC')::DATE,
+    PRIMARY KEY (user_id, quest_id)
+);
+
+CREATE TABLE IF NOT EXISTS crews (
+    crew_id SERIAL PRIMARY KEY,
+    name TEXT UNIQUE NOT NULL,
+    captain_id BIGINT NOT NULL,
+    faction TEXT NOT NULL,
+    level INT DEFAULT 1,
+    exp BIGINT DEFAULT 0,
+    treasury BIGINT DEFAULT 0,
+    crew_chat_id BIGINT DEFAULT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS media_assets (
+    asset_key TEXT PRIMARY KEY,
+    media_type TEXT NOT NULL,
+    catbox_url TEXT NOT NULL,
+    telegram_file_id TEXT DEFAULT NULL
+);
+
+CREATE TABLE IF NOT EXISTS world_state (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS world_news (
+    id SERIAL PRIMARY KEY,
+    utc_date DATE DEFAULT (NOW() AT TIME ZONE 'UTC')::DATE,
+    category TEXT NOT NULL,
+    headline TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_players_bounty ON players(bounty DESC);
+CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(user_id);
+CREATE INDEX IF NOT EXISTS idx_news_date ON world_news(utc_date);
+"""
+
+async def init_db():
+    global pool, BANNED_USERS
+    pool = await asyncpg.create_pool(
+        dsn=config.DATABASE_URL,
+        min_size=config.DB_POOL_MIN,
+        max_size=config.DB_POOL_MAX,
+        statement_cache_size=0,  # Required for Supabase Pooler
+    )
+    async with pool.acquire() as conn:
+        await conn.execute(SCHEMA_SQL)
+        # Ensure ban_reason exists if table was created earlier
+        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS ban_reason TEXT DEFAULT NULL;")
+        rows = await conn.fetch("SELECT user_id FROM players WHERE is_banned = TRUE")
+        BANNED_USERS = {r["user_id"] for r in rows}
+
+async def keep_supabase_alive():
+    if not pool:
+        return
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO world_state (key, value, updated_at)
+            VALUES ('heartbeat', '{"status": "alive"}'::jsonb, NOW())
+            ON CONFLICT (key) DO UPDATE SET updated_at = NOW()
+            """
+        )
+
+async def get_public_stats() -> dict:
+    if not pool:
+        return {"players": 0, "crews": 0, "top_bounties": []}
+    async with pool.acquire() as conn:
+        players = await conn.fetchval("SELECT COUNT(*) FROM players WHERE is_banned = FALSE")
+        crews = await conn.fetchval("SELECT COUNT(*) FROM crews")
+        top = await conn.fetch(
+            "SELECT character_name, epithet, faction, bounty FROM players "
+            "WHERE is_banned = FALSE ORDER BY bounty DESC LIMIT 5"
+        )
+        return {
+            "players": players or 0,
+            "crews": crews or 0,
+            "top_bounties": [dict(r) for r in top],
+        }
+
+async def close_db():
+    global pool
+    if pool:
+        await pool.close()

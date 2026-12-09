@@ -1,15 +1,7 @@
-"""
-PASTE YOUR CATBOX.MOE LINKS HERE!
-Format: "asset_key": ("photo" | "animation", "https://files.catbox.moe/xxxxxx.jpg")
-
-Leave "" empty until you upload that image — /syncassets automatically skips empty URLs
-and caches every filled URL into STORAGE_CHANNEL_ID as an instant Telegram file_id!
-"""
-
 ASSETS_MANIFEST: dict[str, tuple[str, str]] = {
     # === REGION 1: EAST BLUE MONSTERS (9) ===
-    "mob_sea_monkey": ("photo", "https://files.catbox.moe/thxvd6.jpg#RukaSarashina"),
-    "mob_alvida_pirate": ("photo", "https://files.catbox.moe/9dcsro.jpg#RukaSarashina"),
+    "mob_sea_monkey": ("photo", ""),
+    "mob_alvida_pirate": ("photo", ""),
     "mob_morgan_guard": ("photo", ""),
     "mob_buggy_juggler": ("photo", ""),
     "mob_kuro_assassin": ("photo", ""),
@@ -53,7 +45,7 @@ ASSETS_MANIFEST: dict[str, tuple[str, str]] = {
     "loc_impel_down": ("photo", ""),
     "loc_sunday_market": ("photo", ""),
 
-    # === DEFAULT RACE AVATARS (Fallback if PFP hidden - 6) ===
+    # === DEFAULT RACE AVATARS (6) ===
     "race_human": ("photo", ""),
     "race_fishman": ("photo", ""),
     "race_mink": ("photo", ""),
@@ -68,17 +60,18 @@ ASSETS_MANIFEST: dict[str, tuple[str, str]] = {
     "pet_zeus": ("photo", ""),
     "pet_sea_king": ("photo", ""),
 
-    # === PILLOW TEMPLATES & UI BANNERS (4) ===
+    # === UI BANNERS & TEMPLATES (4) ===
     "tpl_wanted_poster": ("photo", ""),
     "tpl_marine_dossier": ("photo", ""),
     "tpl_shop_shelf": ("photo", ""),
     "banner_newspaper": ("photo", ""),
 
-    # === STORY & AWAKENING ANIMATIONS (GIF / MP4) ===
-    "anim_start_voyage": ("animation", "https://files.catbox.moe/toepvg.mp4#RukaSarashina"),
+    # === STORY & AWAKENING ANIMATIONS (9) ===
+    "anim_start_voyage": ("animation", ""),
     "anim_lv20_fruit": ("animation", ""),
     "anim_haki_clash": ("animation", ""),
     "anim_gear_awakening": ("animation", ""),
+    "anim_story_arlong": ("animation", ""),
     "anim_story_alabasta": ("animation", ""),
     "anim_story_enies_lobby": ("animation", ""),
     "anim_story_marineford": ("animation", ""),

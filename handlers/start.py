@@ -1,4 +1,5 @@
 import html
+import random
 import re
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
@@ -14,6 +15,7 @@ from aiogram.types import (
 import config
 from database import db
 from game.characters import FACTIONS, RACES, REGION_NAMES, compute_derived_stats, exp_needed, get_faction_rank
+from game.fruits import SHARD_FRUIT_IDS
 from middlewares.registration import REGISTERED_CACHE
 from utils.ui_helpers import btn, progress_bar, send_with_optional_media, smart_edit
 
@@ -29,7 +31,7 @@ def dm_dock_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="/explore"), KeyboardButton(text="/travel"), KeyboardButton(text="/fruit")],
-            [KeyboardButton(text="/profile"), KeyboardButton(text="/newspaper"), KeyboardButton(text="/shop")],
+            [KeyboardButton(text="/profile"), KeyboardButton(text="/gate"), KeyboardButton(text="/referral")],
         ],
         resize_keyboard=True,
         is_persistent=True,
@@ -39,10 +41,7 @@ def races_keyboard() -> InlineKeyboardMarkup:
     keys = list(RACES.keys())
     rows = []
     for i in range(0, len(keys), 2):
-        row = []
-        for k in keys[i:i+2]:
-            r = RACES[k]
-            row.append(btn(f"{r['emoji']} {r['name']}", callback_data=f"reg:race_view:{k}"))
+        row = [btn(f"{RACES[k]['emoji']} {RACES[k]['name']}", callback_data=f"reg:race_view:{k}") for k in keys[i:i+2]]
         rows.append(row)
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -50,10 +49,7 @@ def factions_keyboard() -> InlineKeyboardMarkup:
     keys = list(FACTIONS.keys())
     rows = []
     for i in range(0, len(keys), 2):
-        row = []
-        for k in keys[i:i+2]:
-            f = FACTIONS[k]
-            row.append(btn(f"{f['emoji']} {f['name']}", callback_data=f"reg:fac_view:{k}"))
+        row = [btn(f"{FACTIONS[k]['emoji']} {FACTIONS[k]['name']}", callback_data=f"reg:fac_view:{k}") for k in keys[i:i+2]]
         rows.append(row)
     rows.append([btn("🔙 Change Bloodline", callback_data="reg:back_races")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -62,6 +58,7 @@ def build_summary_text(data: dict) -> str:
     r = RACES[data["race"]]
     f = FACTIONS[data["faction"]]
     b = r["stat_bonus"]
+    ref_line = "\n🎁 <i>Referral Bonus Ready: +1,500 ฿ & 2x Sea-King Meat!</i>" if data.get("referred_by") else ""
     return (
         f"┏━━ 📜 <b>VOYAGER LEDGER PREVIEW</b> ━━┓\n"
         f"◈ <b>Name:</b> {html.escape(data['name'])}\n"
@@ -72,7 +69,7 @@ def build_summary_text(data: dict) -> str:
         f"<code>STR {5+b['str_stat']:<2} • VIT {5+b['vit_stat']:<2} • SPD {5+b['spd_stat']:<2}</code>\n"
         f"<code>INT {5+b['int_stat']:<2} • ACC {5+b['acc_stat']:<2} • WILL {5+b['will_stat']:<2}</code>\n\n"
         f"▸ <b>GEAR & COFFERS</b>\n"
-        f"• 🗡️ {f['starting_weapon_name']}  |  💰 500 ฿\n"
+        f"• 🗡️ {f['starting_weapon_name']}  |  💰 500 ฿{ref_line}\n"
         f"┗━━━━━━━━━━━━━━━━━━━━━━━━━┛\n\n"
         f"<i>Ready to carve your name into the Grand Line?</i>"
     )
@@ -94,7 +91,7 @@ async def cmd_start(message: Message, state: FSMContext):
             return await message.reply(
                 f"{f['emoji']} <b>{html.escape(player['epithet'])} {html.escape(player['character_name'])}</b> "
                 f"({r['emoji']} Lv.{player['level']})\n"
-                f"▸ Group Commands: <code>/profile</code> • <code>/poster</code> • <code>/inventory</code> • <code>/bounty</code> • <code>/newspaper</code>"
+                f"▸ Group Commands: <code>/profile</code> • <code>/give</code> • <code>/referral</code>"
             )
         kb = InlineKeyboardMarkup(inline_keyboard=[[
             btn("🏴‍☠️ Begin Voyage in DM", url=f"https://t.me/{config.BOT_USERNAME}?start=register", style="primary")
@@ -104,7 +101,6 @@ async def cmd_start(message: Message, state: FSMContext):
             reply_markup=kb,
         )
 
-    # Private Chat — Already Registered
     if player:
         await state.clear()
         REGISTERED_CACHE.add(uid)
@@ -124,15 +120,24 @@ async def cmd_start(message: Message, state: FSMContext):
         )
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [btn("👤 Profile", callback_data="prof:open"), btn("🏋️ Train Stats", callback_data="train:open")],
-            [btn("⚔️ Explore Waters (Use /explore)", callback_data="prof:hint_explore")],
         ])
         await send_with_optional_media(message.bot, message.chat.id, text, reply_markup=kb, asset_key="anim_start_voyage")
         await message.answer("🧭 <i>Quick Deck Activated below.</i>", reply_markup=dm_dock_keyboard())
         return
 
-    # Private Chat — New Character Creation
+    # Parse optional referral payload (?start=ref_123456)
+    referred_by = None
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) == 2 and parts[1].startswith("ref_") and parts[1][4:].isdigit():
+        cand = int(parts[1][4:])
+        if cand != uid:
+            referred_by = cand
+
     await state.clear()
     await state.set_state(OnboardingStates.entering_name)
+    if referred_by:
+        await state.update_data(referred_by=referred_by)
+
     intro = (
         "🏴‍☠️ <b>WEALTH. FAME. POWER.</b>\n"
         "<i>\"My treasure? If you want it, you can have it! Seek it out!\"</i>\n\n"
@@ -286,31 +291,68 @@ async def cb_confirm_sail(callback: CallbackQuery, state: FSMContext):
     r = RACES[data["race"]]
     f = FACTIONS[data["faction"]]
     b = r["stat_bonus"]
+    ref_by = data.get("referred_by")
+    start_berries = 2000 if ref_by else 500
 
     async with db.pool.acquire() as conn:
+        valid_ref = None
+        if ref_by:
+            valid_ref = await conn.fetchval("SELECT user_id FROM players WHERE user_id = $1 AND is_banned = FALSE", ref_by)
+
         await conn.execute(
             """
             INSERT INTO players (
                 user_id, username, character_name, race, faction,
                 str_stat, vit_stat, spd_stat, int_stat, acc_stat, will_stat,
-                weapon_id
+                weapon_id, berries, referred_by
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
             ON CONFLICT (user_id) DO NOTHING
             """,
             uid, username, data["name"], data["race"], data["faction"],
             5 + b["str_stat"], 5 + b["vit_stat"], 5 + b["spd_stat"],
             5 + b["int_stat"], 5 + b["acc_stat"], 5 + b["will_stat"],
-            f["starting_weapon"],
+            f["starting_weapon"], start_berries if valid_ref else 500, valid_ref,
         )
         await conn.execute(
-            """
-            INSERT INTO inventory (user_id, item_id, item_type, quantity)
-            VALUES ($1, $2, 'weapon', 1)
-            ON CONFLICT (user_id, item_id) DO NOTHING
-            """,
+            "INSERT INTO inventory (user_id, item_id, item_type, quantity) VALUES ($1, $2, 'weapon', 1) ON CONFLICT (user_id, item_id) DO NOTHING",
             uid, f["starting_weapon"],
         )
+
+        if valid_ref:
+            await conn.execute(
+                "INSERT INTO inventory (user_id, item_id, item_type, quantity) VALUES ($1, 'sea_meat', 'consumable', 2) ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = inventory.quantity + 2",
+                uid,
+            )
+            new_cnt = await conn.fetchval(
+                "UPDATE players SET berries = berries + 2500, referral_count = referral_count + 1 WHERE user_id = $1 RETURNING referral_count",
+                valid_ref,
+            )
+            await conn.execute(
+                "INSERT INTO inventory (user_id, item_id, item_type, quantity) VALUES ($1, 'beast_lure', 'tool', 1) ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = inventory.quantity + 1",
+                valid_ref,
+            )
+            milestone_msg = ""
+            if new_cnt == 5:
+                await conn.execute("INSERT INTO inventory (user_id, item_id, item_type, quantity) VALUES ($1, 'prime_bait', 'tool', 2) ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = inventory.quantity + 2", valid_ref)
+                milestone_msg = "\n🏆 Milestone (5 Recruits): +2x Prime Bait!"
+            elif new_cnt == 15:
+                await conn.execute("INSERT INTO inventory (user_id, item_id, item_type, quantity) VALUES ($1, 'fruit_basket', 'tool', 1) ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = inventory.quantity + 1", valid_ref)
+                milestone_msg = "\n🏆 Milestone (15 Recruits): +1x Sacred Fruit Basket!"
+            elif new_cnt == 30:
+                rand_s = random.choice(SHARD_FRUIT_IDS)
+                await conn.execute("INSERT INTO inventory (user_id, item_id, item_type, quantity) VALUES ($1, $2, 'shard', 1) ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = inventory.quantity + 1", valid_ref, f"shard_{rand_s}")
+                milestone_msg = "\n🏆 Milestone (30 Recruits): +1x Mythical Shard!"
+
+            try:
+                await callback.bot.send_message(
+                    valid_ref,
+                    f"📣 <b>NEW RECRUIT JOINED!</b>\n"
+                    f"<b>{html.escape(data['name'])}</b> set sail via your link!\n"
+                    f"▸ Reward: <code>+2,500 ฿</code> + <code>1x Beast Lure</code> (Total: {new_cnt}){milestone_msg}"
+                )
+            except Exception:
+                pass
 
     REGISTERED_CACHE.add(uid)
     await state.clear()
@@ -332,15 +374,11 @@ async def cb_confirm_sail(callback: CallbackQuery, state: FSMContext):
         f"▸ Equipped: 🗡️ <b>{f['starting_weapon_name']}</b>\n"
         f"▸ Region: 🌊 <b>East Blue</b>\n"
         f"▸ Goal: Reach <b>Lv. 25</b> for your 1-of-3 Devil Fruit Draft & <b>Lv. 60</b> for Haki!\n\n"
-        f"<i>Use /explore to hunt, /profile to view your stats, and /quests for daily tasks!</i>",
+        f"<i>Use /explore to hunt, /profile to inspect stats, and /referral to invite friends!</i>",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[btn("👤 Open Profile", callback_data="prof:open")]]),
     )
     await callback.message.answer("⚓ <b>Captain's Quick Deck ready!</b>", reply_markup=dm_dock_keyboard())
     await callback.answer("🏴‍☠️ Set sail!")
-
-# ==========================
-# /profile & /train COMMANDS
-# ==========================
 
 def format_profile_text(p: dict) -> str:
     r = RACES.get(p["race"], RACES["human"])
@@ -421,10 +459,6 @@ async def cb_profile_refresh(callback: CallbackQuery):
     await smart_edit(callback, format_profile_text(dict(row)), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
     await callback.answer("Refreshed!")
 
-@router.callback_query(F.data == "prof:hint_explore")
-async def cb_hint_explore(callback: CallbackQuery):
-    await callback.answer("Phase 3 (/explore & /gate) is up next! Send /explore once added.", show_alert=True)
-
 def train_keyboard(p: dict, step: int = 1) -> InlineKeyboardMarkup:
     other_step = 5 if step == 1 else 1
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -454,7 +488,7 @@ def train_text(p: dict) -> str:
 @router.message(Command("train"))
 async def cmd_train(message: Message):
     if message.chat.type != "private":
-        return await message.reply("🔒 Use <code>/train</code> in Private Chat to keep groups clean.")
+        return await message.reply("🔒 Use <code>/train</code> in Private Chat.")
     async with db.pool.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", message.from_user.id)
     p = dict(row)
@@ -481,18 +515,12 @@ async def cb_train_mode(callback: CallbackQuery):
 async def cb_train_add(callback: CallbackQuery):
     _, _, col, step_str = callback.data.split(":")
     step = int(step_str)
-    allowed_cols = {"str_stat", "vit_stat", "spd_stat", "int_stat", "acc_stat", "will_stat"}
-    if col not in allowed_cols:
+    if col not in {"str_stat", "vit_stat", "spd_stat", "int_stat", "acc_stat", "will_stat"}:
         return await callback.answer("Invalid stat.", show_alert=True)
 
     async with db.pool.acquire() as conn:
         row = await conn.fetchrow(
-            f"""
-            UPDATE players
-            SET {col} = {col} + $1, stat_points = stat_points - $1
-            WHERE user_id = $2 AND stat_points >= $1
-            RETURNING *
-            """,
+            f"UPDATE players SET {col} = {col} + $1, stat_points = stat_points - $1 WHERE user_id = $2 AND stat_points >= $1 RETURNING *",
             step, callback.from_user.id,
         )
     if not row:

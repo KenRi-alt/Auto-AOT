@@ -10,9 +10,13 @@ from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_applicati
 
 import config
 from database import db
+from handlers.crews import router as crews_router
 from handlers.explore import router as explore_router
 from handlers.fruit import router as fruit_router
+from handlers.newspaper_quests import router as news_router
 from handlers.owner_sudo import router as sudo_router
+from handlers.poster import router as poster_router
+from handlers.shops_market import router as shops_router
 from handlers.social_economy import router as social_router
 from handlers.start import router as start_router
 from handlers.travel_gate import router as travel_router
@@ -85,7 +89,7 @@ async def on_startup(bot: Bot):
                 f"🟢 <b>One Piece RPG Online!</b>\n🌐 <code>{config.WEBHOOK_URL}</code>",
             )
         except Exception as e:
-            logger.warning(f"Startup log failed (check -100 ID & bot admin): {e}")
+            logger.warning(f"Startup log failed: {e}")
 
 async def on_shutdown(bot: Bot):
     await db.close_db()
@@ -113,6 +117,10 @@ def main():
     dp.include_router(fruit_router)
     dp.include_router(explore_router)
     dp.include_router(travel_router)
+    dp.include_router(poster_router)
+    dp.include_router(shops_router)
+    dp.include_router(crews_router)
+    dp.include_router(news_router)
 
     dp.startup.register(on_startup)
     dp.shutdown.register(on_shutdown)

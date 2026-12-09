@@ -1,43 +1,21 @@
 import html
 import logging
 from aiohttp import web
-from aiogram import Bot, Dispatcher, Router
+from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.filters import CommandStart
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 
 import config
 from database import db
 from handlers.owner_sudo import router as sudo_router
+from handlers.start import router as start_router
 from middlewares.ban_check import GlobalBanMiddleware
+from middlewares.registration import RegistrationMiddleware
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-base_router = Router()
-
-@base_router.message(CommandStart())
-async def cmd_start(message: Message):
-    if message.chat.type != "private":
-        kb = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(
-                text="🏴‍☠️ Begin Voyage in DM",
-                url=f"https://t.me/{config.BOT_USERNAME}?start=register",
-                style="primary",
-            )
-        ]])
-        return await message.reply(
-            "⚓ <b>You must register your character in Private Chat before using commands here!</b>",
-            reply_markup=kb,
-        )
-
-    await message.answer(
-        "🏴‍☠️ <b>ONE PIECE RPG</b>\n"
-        "<i>Set sail across East Blue, Paradise & the New World.</i>\n\n"
-        "✅ <b>System Online:</b> Webhook, Supabase DB & God Tools ready.\n"
-        "📌 Next: Paste your monster/region pics into <code>utils/assets_manifest.py</code> and run <code>/syncassets</code>."
-    )
 
 async def html_dashboard(request: web.Request):
     stats = await db.get_public_stats()
@@ -94,17 +72,15 @@ async def on_startup(bot: Bot):
             drop_pending_updates=True,
         )
         logger.info(f"Webhook set to {webhook_target}")
-    else:
-        logger.warning(f"WEBHOOK_URL missing or invalid ({config.WEBHOOK_URL!r}) — skipping set_webhook.")
 
     if config.LOG_CHANNEL_ID:
         try:
             await bot.send_message(
                 config.LOG_CHANNEL_ID,
-                f"🟢 <b>One Piece RPG Online!</b>\n🌐 Webhook: <code>{config.WEBHOOK_URL or 'Not set yet'}</code>",
+                f"🟢 <b>One Piece RPG Online!</b>\n🌐 <code>{config.WEBHOOK_URL}</code>",
             )
         except Exception as e:
-            logger.warning(f"Could not send startup log to LOG_CHANNEL_ID: {e}")
+            logger.warning(f"Startup log failed: {e}")
 
 async def on_shutdown(bot: Bot):
     await db.close_db()
@@ -115,13 +91,15 @@ def main():
         token=config.BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    dp = Dispatcher()
+    dp = Dispatcher(storage=MemoryStorage())
 
     dp.message.middleware(GlobalBanMiddleware())
     dp.callback_query.middleware(GlobalBanMiddleware())
+    dp.message.middleware(RegistrationMiddleware())
+    dp.callback_query.middleware(RegistrationMiddleware())
 
     dp.include_router(sudo_router)
-    dp.include_router(base_router)
+    dp.include_router(start_router)
 
     dp.startup.register(on_startup)
     dp.shutdown.register(on_shutdown)

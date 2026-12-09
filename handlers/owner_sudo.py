@@ -12,7 +12,7 @@ from game.fruits import DEVIL_FRUITS
 from game.weapons import WEAPONS
 from utils.assets_manifest import ASSETS_MANIFEST
 from utils.media_cache import cache_single_asset, sync_all_assets
-from utils.ui_helpers import btn, smart_edit
+from utils.ui_helpers import btn
 
 router = Router()
 
@@ -42,31 +42,26 @@ async def log_admin(bot, text: str):
         except Exception:
             pass
 
-# ==========================================
-# /dev — STRICTLY OWNER ONLY (Silent to ALL others!)
-# ==========================================
 @router.message(Command("dev"))
 async def cmd_dev(message: Message):
     if not is_owner(message.from_user.id):
-        return  # Completely silent / non-responsive!
+        return
 
     text = (
         "👑 <b>GOD DEVELOPER CONSOLE (/dev)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "<i>Tip: You can reply to any user's message instead of typing their ID!</i>\n\n"
+        "<i>Tip: Reply to any user's message instead of typing their ID!</i>\n\n"
         "▸ <b>ECONOMY & GRANTS</b>\n"
         "• <code>/add &lt;id|reply&gt; &lt;berries|exp|stat_points|bounty|infamy|item_id&gt; &lt;amt&gt;</code>\n"
         "• <code>/set &lt;id|reply&gt; &lt;level|fruit|weapon|region|haki&gt; &lt;value&gt;</code>\n"
-        "• <code>/refund &lt;id&gt; &lt;berries|exp|item_id&gt; &lt;amt&gt; &lt;reason&gt;</code>\n\n"
+        "• <code>/refund &lt;id&gt; &lt;berries|exp|item_id&gt; &lt;amt&gt; &lt;reason&gt;</code>\n"
+        "• <code>/sunday &lt;on|off&gt;</code> — Force-open/close Sunday Market\n\n"
         "▸ <b>MODERATION & PRISON</b>\n"
         "• <code>/gban &lt;id|reply&gt; [reason]</code>  |  <code>/ungban &lt;id&gt;</code>\n"
         "• <code>/jail &lt;id|reply&gt; &lt;1-6&gt;</code>  |  <code>/unjail &lt;id|reply&gt;</code>\n\n"
         "▸ <b>ASSETS, DB & SERVER</b>\n"
         "• <code>/addasset &lt;key&gt; &lt;photo|animation&gt; &lt;catbox_url&gt;</code>\n"
-        "• <code>/syncassets</code> — Cache all Catbox links\n"
-        "• <code>/backup</code> — Full Supabase <code>.json.gz</code> snapshot\n"
-        "• <code>/sys</code> — Live RAM, Players & Cache health\n"
-        "• <code>/broadcast &lt;HTML text&gt;</code> — Global DM announcement"
+        "• <code>/syncassets</code> • <code>/backup</code> • <code>/sys</code> • <code>/broadcast</code>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [btn("📊 Live /sys", callback_data="dev:sys"), btn("🗄️ Run /backup", callback_data="dev:backup")],
@@ -86,6 +81,25 @@ async def cb_dev_panel(callback: CallbackQuery):
     elif act == "sync":
         await cmd_syncassets(callback.message)
     await callback.answer()
+
+@router.message(Command("sunday"))
+async def cmd_sunday_toggle(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split()
+    if len(parts) != 2 or parts[1].lower() not in ("on", "off"):
+        return await message.reply("Usage: <code>/sunday &lt;on|off&gt;</code>")
+    open_flag = parts[1].lower() == "on"
+    async with db.pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO world_state (key, value, updated_at)
+            VALUES ('sunday_override', $1::jsonb, NOW())
+            ON CONFLICT (key) DO UPDATE SET value = $1::jsonb, updated_at = NOW()
+            """,
+            json.dumps({"open": open_flag}),
+        )
+    await message.reply(f"🃏 JOKER's Sunday Black Market override: <b>{'OPEN' if open_flag else 'CLOSED'}</b>.")
 
 @router.message(Command("sys"))
 async def cmd_sys(message: Message):
@@ -113,7 +127,6 @@ async def cmd_sys(message: Message):
 
 @router.message(Command("add"))
 async def cmd_add(message: Message):
-    """Owner God Grant: /add <user_id|reply> <berries|exp|stat_points|bounty|infamy|item_id> <amount>"""
     if not is_owner(message.from_user.id):
         return
     parts = message.text.split()
@@ -129,14 +142,7 @@ async def cmd_add(message: Message):
     if not raw_amt.lstrip("-").isdigit():
         return await message.reply("❌ Amount must be an integer.")
     amount = int(raw_amt)
-
-    col_map = {
-        "berries": "berries",
-        "exp": "exp",
-        "stat_points": "stat_points",
-        "bounty": "bounty",
-        "infamy": "criminality",
-    }
+    col_map = {"berries": "berries", "exp": "exp", "stat_points": "stat_points", "bounty": "bounty", "infamy": "criminality"}
 
     async with db.pool.acquire() as conn:
         if field in col_map:
@@ -159,7 +165,6 @@ async def cmd_add(message: Message):
 
 @router.message(Command("set"))
 async def cmd_set(message: Message):
-    """Owner God Set: /set <user_id|reply> <level|fruit|weapon|region|haki> <value>"""
     if not is_owner(message.from_user.id):
         return
     parts = message.text.split()
@@ -187,10 +192,7 @@ async def cmd_set(message: Message):
             )
         elif field == "haki" and val.isdigit():
             hv = int(val)
-            await conn.execute(
-                "UPDATE players SET haki_armament = $1, haki_observation = $1, haki_conqueror = $1 WHERE user_id = $2",
-                hv, target_id,
-            )
+            await conn.execute("UPDATE players SET haki_armament = $1, haki_observation = $1, haki_conqueror = $1 WHERE user_id = $2", hv, target_id)
         else:
             return await message.reply("❌ Invalid field or value.")
 
@@ -206,8 +208,7 @@ async def cmd_gban(message: Message):
         return await message.reply("Usage: <code>/gban &lt;user_id|reply&gt; [reason]</code>")
     if target_id == config.OWNER_ID:
         return await message.reply("❌ Cannot gban the Owner.")
-
-    reason = (parts[1] if message.reply_to_message and len(parts) > 1 else (parts[2] if len(parts) > 2 else "Violating rules."))
+    reason = parts[1] if message.reply_to_message and len(parts) > 1 else (parts[2] if len(parts) > 2 else "Violating rules.")
 
     async with db.pool.acquire() as conn:
         await conn.execute(
@@ -234,7 +235,6 @@ async def cmd_ungban(message: Message):
     target_id = resolve_target_id(message, parts[1] if len(parts) > 1 else None)
     if not target_id:
         return await message.reply("Usage: <code>/ungban &lt;user_id|reply&gt;</code>")
-
     async with db.pool.acquire() as conn:
         await conn.execute("UPDATE players SET is_banned = FALSE, ban_reason = NULL WHERE user_id = $1", target_id)
     db.BANNED_USERS.discard(target_id)
@@ -248,18 +248,14 @@ async def cmd_refund(message: Message):
     parts = message.text.split(maxsplit=4)
     if len(parts) < 5 or not parts[1].isdigit():
         return await message.reply("Usage: <code>/refund &lt;user_id&gt; &lt;berries|exp|item_id&gt; &lt;amount&gt; &lt;reason&gt;</code>")
-
     target_id, what, amount, reason = int(parts[1]), parts[2].lower(), int(parts[3]), parts[4]
     async with db.pool.acquire() as conn:
         if what in ("berries", "exp"):
             await conn.execute(f"UPDATE players SET {what} = {what} + $1 WHERE user_id = $2", amount, target_id)
         else:
             await conn.execute(
-                """
-                INSERT INTO inventory (user_id, item_id, item_type, quantity)
-                VALUES ($1, $2, 'refund', $3)
-                ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = inventory.quantity + $3
-                """,
+                "INSERT INTO inventory (user_id, item_id, item_type, quantity) VALUES ($1, $2, 'refund', $3) "
+                "ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = inventory.quantity + $3",
                 target_id, what, amount,
             )
     try:
@@ -314,10 +310,7 @@ async def cmd_syncassets(message: Message):
         return
     msg = await message.reply("⏳ Syncing Catbox links from <code>assets_manifest.py</code>...")
     synced, empty, failed = await sync_all_assets(message.bot)
-    await msg.edit_text(
-        f"🖼️ <b>Asset Sync Complete</b>\n"
-        f"▸ Cached: <code>{synced}</code> | Empty: <code>{empty}</code> | Failed: <code>{failed}</code>"
-    )
+    await msg.edit_text(f"🖼️ <b>Asset Sync Complete</b>\n▸ Cached: <code>{synced}</code> | Empty: <code>{empty}</code> | Failed: <code>{failed}</code>")
 
 @router.message(Command("backup"))
 async def cmd_backup(message: Message):
@@ -326,7 +319,6 @@ async def cmd_backup(message: Message):
     status_msg = await message.reply("⏳ Exporting Supabase Postgres snapshot...")
     tables = ["players", "inventory", "player_pets", "player_quests", "crews", "media_assets", "world_state", "world_news"]
     dump = {"exported_at_utc": datetime.now(timezone.utc).isoformat(), "tables": {}}
-
     async with db.pool.acquire() as conn:
         for tbl in tables:
             rows = await conn.fetch(f"SELECT * FROM {tbl}")

@@ -9,8 +9,11 @@ from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_applicati
 
 import config
 from database import db
+from handlers.explore import router as explore_router
+from handlers.fruit import router as fruit_router
 from handlers.owner_sudo import router as sudo_router
 from handlers.start import router as start_router
+from handlers.travel_gate import router as travel_router
 from middlewares.ban_check import GlobalBanMiddleware
 from middlewares.registration import RegistrationMiddleware
 
@@ -100,6 +103,9 @@ def main():
 
     dp.include_router(sudo_router)
     dp.include_router(start_router)
+    dp.include_router(fruit_router)
+    dp.include_router(explore_router)
+    dp.include_router(travel_router)
 
     dp.startup.register(on_startup)
     dp.shutdown.register(on_shutdown)

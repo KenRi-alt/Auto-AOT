@@ -1,0 +1,11 @@
+name: Keep Supabase Awake
+on:
+  schedule:
+    - cron: "0 */12 * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render & Supabase Keepalive
+        run: curl -fsS "${{ secrets.RENDER_KEEPALIVE_URL }}" || exit 0

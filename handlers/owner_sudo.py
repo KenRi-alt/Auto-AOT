@@ -1,6 +1,7 @@
 import asyncio
 import gzip
 import json
+import time
 from datetime import datetime, timezone
 import psutil
 from aiogram import F, Router
@@ -8,8 +9,14 @@ from aiogram.filters import Command
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
 import config
 from database import db
+from game.combat import ACTIVE_BATTLES
 from game.fruits import DEVIL_FRUITS
+from game.monsters import MONSTERS
 from game.weapons import WEAPONS
+from handlers.explore import ACTIVE_DEALERS, PENDING_ENCOUNTERS
+from handlers.fight import ACTIVE_PVP, PENDING_FIGHTS
+from handlers.story import STORY_BATTLES
+from middlewares.registration import REGISTERED_CACHE
 from utils.assets_manifest import ASSETS_MANIFEST
 from utils.media_cache import cache_single_asset, sync_all_assets
 from utils.ui_helpers import btn
@@ -45,27 +52,34 @@ async def log_admin(bot, text: str):
 @router.message(Command("dev"))
 async def cmd_dev(message: Message):
     if not is_owner(message.from_user.id):
-        return
+        return  # Completely silent to non-owners!
 
     text = (
         "👑 <b>GOD DEVELOPER CONSOLE (/dev)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "<i>Tip: Reply to any user's message instead of typing their ID!</i>\n\n"
-        "▸ <b>ECONOMY & GRANTS</b>\n"
+        "▸ <b>SPEED & DIAGNOSTICS</b>\n"
+        "• <code>/ping</code> — Measure Telegram API + Supabase ms latency\n"
+        "• <code>/sys</code> — Live RAM, Players, Cache & Active Battles\n"
+        "• <code>/clearbattles</code> — Wipe stuck RAM battle states\n"
+        "• <code>/maint &lt;on|off&gt;</code> — Toggle Maintenance Mode\n\n"
+        "▸ <b>PLAYER GOD CONTROLS</b>\n"
+        "• <code>/inspect &lt;id|reply&gt;</code> — Full player X-Ray\n"
+        "• <code>/resetuser &lt;id|reply&gt;</code> — Wipe & reset user back to /start\n"
         "• <code>/add &lt;id|reply&gt; &lt;berries|exp|stat_points|bounty|infamy|item_id&gt; &lt;amt&gt;</code>\n"
         "• <code>/set &lt;id|reply&gt; &lt;level|fruit|weapon|region|haki&gt; &lt;value&gt;</code>\n"
-        "• <code>/refund &lt;id&gt; &lt;berries|exp|item_id&gt; &lt;amt&gt; &lt;reason&gt;</code>\n"
-        "• <code>/sunday &lt;on|off&gt;</code> — Force-open/close Sunday Market\n\n"
-        "▸ <b>MODERATION & PRISON</b>\n"
+        "• <code>/refund &lt;id&gt; &lt;berries|exp|item_id&gt; &lt;amt&gt; &lt;reason&gt;</code>\n\n"
+        "▸ <b>WORLD, MODS & ASSETS</b>\n"
+        "• <code>/sunday &lt;on|off&gt;</code>  |  <code>/spawnyonko &lt;yonko_kaido|yonko_shanks&gt;</code>\n"
+        "• <code>/news &lt;headline&gt;</code> — Inject headline into /newspaper\n"
         "• <code>/gban &lt;id|reply&gt; [reason]</code>  |  <code>/ungban &lt;id&gt;</code>\n"
-        "• <code>/jail &lt;id|reply&gt; &lt;1-6&gt;</code>  |  <code>/unjail &lt;id|reply&gt;</code>\n\n"
-        "▸ <b>ASSETS, DB & SERVER</b>\n"
-        "• <code>/addasset &lt;key&gt; &lt;photo|animation&gt; &lt;catbox_url&gt;</code>\n"
-        "• <code>/syncassets</code> • <code>/backup</code> • <code>/sys</code> • <code>/broadcast</code>"
+        "• <code>/jail &lt;id|reply&gt; &lt;1-6&gt;</code>  |  <code>/unjail &lt;id|reply&gt;</code>\n"
+        "• <code>/sudo &lt;add|remove&gt; &lt;id|reply&gt;</code>\n"
+        "• <code>/addasset</code> • <code>/syncassets</code> • <code>/backup</code> • <code>/broadcast</code>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [btn("📊 Live /sys", callback_data="dev:sys"), btn("🗄️ Run /backup", callback_data="dev:backup")],
-        [btn("🖼️ Sync Assets", callback_data="dev:sync")],
+        [btn("⚡ /ping", callback_data="dev:ping"), btn("📊 /sys", callback_data="dev:sys")],
+        [btn("🗄️ /backup", callback_data="dev:backup"), btn("🖼️ /syncassets", callback_data="dev:sync")],
     ])
     await message.answer(text, reply_markup=kb)
 
@@ -74,7 +88,9 @@ async def cb_dev_panel(callback: CallbackQuery):
     if not is_owner(callback.from_user.id):
         return
     act = callback.data.split(":")[1]
-    if act == "sys":
+    if act == "ping":
+        await cmd_ping(callback.message)
+    elif act == "sys":
         await cmd_sys(callback.message)
     elif act == "backup":
         await cmd_backup(callback.message)
@@ -82,24 +98,27 @@ async def cb_dev_panel(callback: CallbackQuery):
         await cmd_syncassets(callback.message)
     await callback.answer()
 
-@router.message(Command("sunday"))
-async def cmd_sunday_toggle(message: Message):
-    if not is_owner(message.from_user.id):
+@router.message(Command("ping"))
+async def cmd_ping(message: Message):
+    if not is_sudo(message.from_user.id):
         return
-    parts = message.text.split()
-    if len(parts) != 2 or parts[1].lower() not in ("on", "off"):
-        return await message.reply("Usage: <code>/sunday &lt;on|off&gt;</code>")
-    open_flag = parts[1].lower() == "on"
-    async with db.pool.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO world_state (key, value, updated_at)
-            VALUES ('sunday_override', $1::jsonb, NOW())
-            ON CONFLICT (key) DO UPDATE SET value = $1::jsonb, updated_at = NOW()
-            """,
-            json.dumps({"open": open_flag}),
-        )
-    await message.reply(f"🃏 JOKER's Sunday Black Market override: <b>{'OPEN' if open_flag else 'CLOSED'}</b>.")
+    t0 = time.perf_counter()
+    msg = await message.answer("⚡ <i>Measuring latency...</i>")
+    tg_ms = (time.perf_counter() - t0) * 1000.0
+    db_ms = await db.get_db_ping_ms()
+
+    region_hint = (
+        "\n⚠️ <i>DB Ping &gt; 80ms! Put Render & Supabase in the SAME region (e.g. Frankfurt) for ~25ms!</i>"
+        if db_ms > 80 else "\n✅ <i>Fast same-region DB link!</i>"
+    )
+    await msg.edit_text(
+        f"⚡ <b>SPEED DIAGNOSTICS</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"• 🤖 Telegram API: <code>{tg_ms:.1f} ms</code>\n"
+        f"• 🗄️ Supabase DB: <code>{db_ms:.1f} ms</code>\n"
+        f"• 🧠 RAM Media Hits: <code>{len(db.MEDIA_RAM_CACHE)}</code> cached"
+        f"{region_hint}"
+    )
 
 @router.message(Command("sys"))
 async def cmd_sys(message: Message):
@@ -113,7 +132,6 @@ async def cmd_sys(message: Message):
         players = await conn.fetchval("SELECT COUNT(*) FROM players")
         banned = await conn.fetchval("SELECT COUNT(*) FROM players WHERE is_banned = TRUE")
         crews = await conn.fetchval("SELECT COUNT(*) FROM crews")
-        cached = await conn.fetchval("SELECT COUNT(*) FROM media_assets WHERE telegram_file_id IS NOT NULL")
 
     filled = sum(1 for _, (_, u) in ASSETS_MANIFEST.items() if u.strip())
     await message.answer(
@@ -121,9 +139,160 @@ async def cmd_sys(message: Message):
         f"━━━━━━━━━━━━━━━━━━\n"
         f"🏴‍☠️ Players: <code>{players}</code> (Banned: <code>{banned}</code>)\n"
         f"⚓ Crews/Fleets: <code>{crews}</code>\n"
-        f"🖼️ Cached Media: <code>{cached}</code> / Ready: <code>{filled}/{len(ASSETS_MANIFEST)}</code>\n"
+        f"⚔️ Active RAM Battles: PvE <code>{len(ACTIVE_BATTLES)}</code> | PvP <code>{len(ACTIVE_PVP)}</code> | Story <code>{len(STORY_BATTLES)}</code>\n"
+        f"🖼️ Cached Media: <code>{len(db.MEDIA_RAM_CACHE)}</code> / Ready: <code>{filled}/{len(ASSETS_MANIFEST)}</code>\n"
+        f"🔧 Maintenance: <b>{'ON' if db.MAINTENANCE_MODE else 'OFF'}</b>\n"
         f"💾 Bot RAM: <code>{ram_mb:.1f} MB</code> / 512 MB ({mem.percent}%)"
     )
+
+@router.message(Command("inspect"))
+async def cmd_inspect(message: Message):
+    if not is_sudo(message.from_user.id):
+        return
+    parts = message.text.split()
+    target_id = resolve_target_id(message, parts[1] if len(parts) > 1 else None)
+    if not target_id:
+        return await message.reply("Usage: <code>/inspect &lt;user_id|reply&gt;</code>")
+
+    async with db.pool.acquire() as conn:
+        p = await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", target_id)
+        inv_cnt = await conn.fetchval("SELECT COALESCE(SUM(quantity), 0) FROM inventory WHERE user_id = $1", target_id)
+    if not p:
+        return await message.reply("❌ Player not found.")
+
+    await message.answer(
+        f"🔍 <b>GOD X-RAY: {p['character_name']}</b> [<code>{target_id}</code>]\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"• Race/Faction: <code>{p['race']}</code> / <code>{p['faction']}</code>\n"
+        f"• Lv: <code>{p['level']}</code> | EXP: <code>{p['exp']:,}</code> | Pts: <code>{p['stat_points']}</code>\n"
+        f"• Pocket: <code>{p['berries']:,} ฿</code> | Bank: <code>{p['bank_berries']:,} ฿</code>\n"
+        f"• Bounty: <code>{p['bounty']:,} ฿</code> | Infamy: <code>{p['criminality']}</code>\n"
+        f"• Fruit: <code>{p['fruit_id']}</code> (T{p['fruit_tier']}) | Focus: <code>{p['active_shard_focus']}</code>\n"
+        f"• Weapon: <code>{p['weapon_id']}</code> (+{p['weapon_upgrade']}, Black:{p['is_black_blade']})\n"
+        f"• Haki (A/O/C): <code>{p['haki_armament']}/{p['haki_observation']}/{p['haki_conqueror']}</code>\n"
+        f"• Region: <code>{p['current_region']}</code> | Jail: <code>Lv.{p['jail_level']}</code> | Items: <code>{inv_cnt}</code>"
+    )
+
+@router.message(Command("resetuser"))
+async def cmd_resetuser(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split()
+    target_id = resolve_target_id(message, parts[1] if len(parts) > 1 else None)
+    if not target_id:
+        return await message.reply("Usage: <code>/resetuser &lt;user_id|reply&gt;</code>")
+
+    async with db.pool.acquire() as conn:
+        await conn.execute("DELETE FROM players WHERE user_id = $1", target_id)
+
+    REGISTERED_CACHE.discard(target_id)
+    ACTIVE_BATTLES.pop(target_id, None)
+    PENDING_ENCOUNTERS.pop(target_id, None)
+    ACTIVE_DEALERS.pop(target_id, None)
+    STORY_BATTLES.pop(target_id, None)
+
+    await log_admin(message.bot, f"♻️ <b>RESET USER</b>: <code>{target_id}</code> wiped cleanly.")
+    await message.reply(f"♻️ Completely wiped <code>{target_id}</code>. They can run <code>/start</code> fresh!")
+
+@router.message(Command("clearbattles"))
+async def cmd_clear_battles(message: Message):
+    if not is_sudo(message.from_user.id):
+        return
+    ACTIVE_BATTLES.clear()
+    PENDING_ENCOUNTERS.clear()
+    ACTIVE_DEALERS.clear()
+    STORY_BATTLES.clear()
+    ACTIVE_PVP.clear()
+    PENDING_FIGHTS.clear()
+    await message.reply("🧹 Cleared all active RAM battles, dealers & pending lobbies.")
+
+@router.message(Command("maint"))
+async def cmd_maint(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split()
+    if len(parts) != 2 or parts[1].lower() not in ("on", "off"):
+        return await message.reply("Usage: <code>/maint &lt;on|off&gt;</code>")
+    flag = parts[1].lower() == "on"
+    db.MAINTENANCE_MODE = flag
+    async with db.pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO world_state (key, value, updated_at) VALUES ('maintenance', $1::jsonb, NOW()) "
+            "ON CONFLICT (key) DO UPDATE SET value = $1::jsonb, updated_at = NOW()",
+            json.dumps({"on": flag}),
+        )
+    await message.reply(f"🔧 Maintenance Mode: <b>{'ENABLED' if flag else 'DISABLED'}</b>.")
+
+@router.message(Command("sudo"))
+async def cmd_manage_sudo(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split()
+    if len(parts) < 2 or parts[1].lower() not in ("add", "remove"):
+        return await message.reply("Usage: <code>/sudo &lt;add|remove&gt; &lt;user_id|reply&gt;</code>")
+    action = parts[1].lower()
+    target_id = resolve_target_id(message, parts[2] if len(parts) > 2 else None)
+    if not target_id or target_id == config.OWNER_ID:
+        return await message.reply("❌ Provide a valid non-owner user ID or reply.")
+
+    if action == "add":
+        config.SUDO_IDS.add(target_id)
+    else:
+        config.SUDO_IDS.discard(target_id)
+
+    async with db.pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO world_state (key, value, updated_at) VALUES ('dynamic_sudos', $1::jsonb, NOW()) "
+            "ON CONFLICT (key) DO UPDATE SET value = $1::jsonb, updated_at = NOW()",
+            json.dumps({"ids": list(config.SUDO_IDS)}),
+        )
+    await message.reply(f"🛡️ Sudo {action.upper()}: <code>{target_id}</code>")
+
+@router.message(Command("news"))
+async def cmd_inject_news(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split(maxsplit=1)
+    if len(parts) < 2:
+        return await message.reply("Usage: <code>/news &lt;headline&gt;</code>")
+    async with db.pool.acquire() as conn:
+        await conn.execute("INSERT INTO world_news (category, headline) VALUES ('breaking', $1)", parts[1])
+    await message.reply("🗞️ Injected breaking headline into today's <code>/newspaper</code>!")
+
+@router.message(Command("spawnyonko"))
+async def cmd_spawn_yonko(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split()
+    if len(parts) != 2 or parts[1] not in MONSTERS or not MONSTERS[parts[1]].get("is_yonko"):
+        opts = ", ".join(k for k, v in MONSTERS.items() if v.get("is_yonko"))
+        return await message.reply(f"Usage: <code>/spawnyonko &lt;{opts}&gt;</code>")
+    boss_id = parts[1]
+    m = MONSTERS[boss_id]
+    raid = {"boss_id": boss_id, "hp": m["hp_base"] * 12, "max_hp": m["hp_base"] * 12, "dmg_map": {}}
+    async with db.pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO world_state (key, value, updated_at) VALUES ('active_yonko_raid', $1::jsonb, NOW()) "
+            "ON CONFLICT (key) DO UPDATE SET value = $1::jsonb, updated_at = NOW()",
+            json.dumps(raid),
+        )
+    await message.reply(f"👑 Spawned Emperor World Raid: <b>{m['name']}</b> ({raid['max_hp']:,} HP)!")
+
+@router.message(Command("sunday"))
+async def cmd_sunday_toggle(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split()
+    if len(parts) != 2 or parts[1].lower() not in ("on", "off"):
+        return await message.reply("Usage: <code>/sunday &lt;on|off&gt;</code>")
+    open_flag = parts[1].lower() == "on"
+    async with db.pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO world_state (key, value, updated_at) VALUES ('sunday_override', $1::jsonb, NOW()) "
+            "ON CONFLICT (key) DO UPDATE SET value = $1::jsonb, updated_at = NOW()",
+            json.dumps({"open": open_flag}),
+        )
+    await message.reply(f"🃏 Sunday Black Market override: <b>{'OPEN' if open_flag else 'CLOSED'}</b>.")
 
 @router.message(Command("add"))
 async def cmd_add(message: Message):
@@ -151,11 +320,8 @@ async def cmd_add(message: Message):
         else:
             itype = "shard" if field.startswith("shard_") else ("weapon" if field in WEAPONS else "tool")
             await conn.execute(
-                """
-                INSERT INTO inventory (user_id, item_id, item_type, quantity)
-                VALUES ($1, $2, $3, $4)
-                ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = GREATEST(0, inventory.quantity + $4)
-                """,
+                "INSERT INTO inventory (user_id, item_id, item_type, quantity) VALUES ($1, $2, $3, $4) "
+                "ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = GREATEST(0, inventory.quantity + $4)",
                 target_id, field, itype, amount,
             )
             res = "INVENTORY UPDATED"
@@ -212,11 +378,9 @@ async def cmd_gban(message: Message):
 
     async with db.pool.acquire() as conn:
         await conn.execute(
-            """
-            INSERT INTO players (user_id, character_name, race, faction, is_banned, ban_reason)
-            VALUES ($1, 'Banned User', 'human', 'pirate', TRUE, $2)
-            ON CONFLICT (user_id) DO UPDATE SET is_banned = TRUE, ban_reason = $2
-            """,
+            "INSERT INTO players (user_id, character_name, race, faction, is_banned, ban_reason) "
+            "VALUES ($1, 'Banned User', 'human', 'pirate', TRUE, $2) "
+            "ON CONFLICT (user_id) DO UPDATE SET is_banned = TRUE, ban_reason = $2",
             target_id, reason,
         )
     db.BANNED_USERS.add(target_id)

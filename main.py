@@ -8,9 +8,16 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import ErrorEvent
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 
+try:
+    import uvloop
+    uvloop.install()
+except ImportError:
+    pass
+
 import config
 from database import db
 from handlers.crews import router as crews_router
+from handlers.endgame import router as endgame_router
 from handlers.explore import router as explore_router
 from handlers.fight import router as fight_router
 from handlers.fruit import router as fruit_router
@@ -127,6 +134,7 @@ def main():
     dp.include_router(haki_router)
     dp.include_router(story_router)
     dp.include_router(fight_router)
+    dp.include_router(endgame_router)
 
     dp.startup.register(on_startup)
     dp.shutdown.register(on_shutdown)

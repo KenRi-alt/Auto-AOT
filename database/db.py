@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS players (
     last_salary_at TIMESTAMPTZ DEFAULT NULL,
     jail_level INT DEFAULT 0,
     jail_until TIMESTAMPTZ DEFAULT NULL,
+    referred_by BIGINT DEFAULT NULL,
+    referral_count INT DEFAULT 0,
     is_banned BOOLEAN DEFAULT FALSE,
     ban_reason TEXT DEFAULT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
@@ -123,12 +125,14 @@ async def init_db():
         dsn=config.DATABASE_URL,
         min_size=config.DB_POOL_MIN,
         max_size=config.DB_POOL_MAX,
-        statement_cache_size=0,  # Required for Supabase Pooler
+        statement_cache_size=0,
     )
     async with pool.acquire() as conn:
         await conn.execute(SCHEMA_SQL)
         await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS ban_reason TEXT DEFAULT NULL;")
         await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS fruit_draft_options TEXT[] DEFAULT NULL;")
+        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS referred_by BIGINT DEFAULT NULL;")
+        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS referral_count INT DEFAULT 0;")
         rows = await conn.fetch("SELECT user_id FROM players WHERE is_banned = TRUE")
         BANNED_USERS = {r["user_id"] for r in rows}
 

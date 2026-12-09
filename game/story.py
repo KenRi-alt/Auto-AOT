@@ -3,7 +3,7 @@ STORY_CHAPTERS = [
         "stage": 1,
         "title": "Saga 1: Arlong Park Walk",
         "req_lv": 12,
-        "anim_key": "anim_start_voyage",
+        "anim_key": "anim_story_arlong",
         "lore_pirate": "Villagers cry outside Cocoyashi's gates. You tighten your grip and march straight toward Arlong's throne.",
         "lore_marine": "Rogue Fish-Man bribes have corrupted the 16th Branch. Restore true Justice and bring down Arlong!",
         "boss": {

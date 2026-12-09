@@ -8,8 +8,8 @@ and caches every filled URL into STORAGE_CHANNEL_ID as an instant Telegram file_
 
 ASSETS_MANIFEST: dict[str, tuple[str, str]] = {
     # === REGION 1: EAST BLUE MONSTERS (9) ===
-    "mob_sea_monkey": ("photo", ""),
-    "mob_alvida_pirate": ("photo", ""),
+    "mob_sea_monkey": ("photo", "https://files.catbox.moe/thxvd6.jpg#RukaSarashina"),
+    "mob_alvida_pirate": ("photo", "https://files.catbox.moe/c3hwcu.jpg#RukaSarashina"),
     "mob_morgan_guard": ("photo", ""),
     "mob_buggy_juggler": ("photo", ""),
     "mob_kuro_assassin": ("photo", ""),

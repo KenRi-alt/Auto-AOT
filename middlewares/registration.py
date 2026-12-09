@@ -9,7 +9,8 @@ REGISTERED_CACHE: set[int] = set()
 
 SUDO_COMMANDS = {
     "/dev", "/sys", "/gban", "/ungban", "/add", "/set", "/refund",
-    "/jail", "/unjail", "/addasset", "/syncassets", "/backup", "/broadcast"
+    "/sunday", "/spawnyonko", "/jail", "/unjail", "/addasset",
+    "/syncassets", "/backup", "/broadcast"
 }
 
 class RegistrationMiddleware(BaseMiddleware):

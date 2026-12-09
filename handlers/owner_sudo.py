@@ -1,17 +1,26 @@
 import asyncio
+import contextlib
 import gzip
+import html
+import io
 import json
+import os
 import time
+import traceback
 from datetime import datetime, timezone
 import psutil
 from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.filters import Command
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
 import config
 from database import db
+from game.characters import exp_needed
 from game.combat import ACTIVE_BATTLES
 from game.fruits import DEVIL_FRUITS
 from game.monsters import MONSTERS
+from game.pets import PETS
+from game.shops import SHOP_ITEMS
 from game.weapons import WEAPONS
 from handlers.explore import ACTIVE_DEALERS, PENDING_ENCOUNTERS
 from handlers.fight import ACTIVE_PVP, PENDING_FIGHTS
@@ -49,37 +58,39 @@ async def log_admin(bot, text: str):
         except Exception:
             pass
 
+# ==========================================
+# /dev — STRICTLY OWNER ONLY (Silent to ALL others!)
+# ==========================================
 @router.message(Command("dev"))
 async def cmd_dev(message: Message):
     if not is_owner(message.from_user.id):
-        return  # Completely silent to non-owners!
+        return
 
     text = (
         "👑 <b>GOD DEVELOPER CONSOLE (/dev)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "<i>Tip: Reply to any user's message instead of typing their ID!</i>\n\n"
-        "▸ <b>SPEED & DIAGNOSTICS</b>\n"
-        "• <code>/ping</code> — Measure Telegram API + Supabase ms latency\n"
-        "• <code>/sys</code> — Live RAM, Players, Cache & Active Battles\n"
-        "• <code>/clearbattles</code> — Wipe stuck RAM battle states\n"
-        "• <code>/maint &lt;on|off&gt;</code> — Toggle Maintenance Mode\n\n"
+        "▸ <b>DIAGNOSTICS & DEV</b>\n"
+        "• <code>/ping</code> — Telegram API + Supabase ms latency\n"
+        "• <code>/sys</code> — Live RAM, Battles & Media Cache\n"
+        "• <code>/users</code> — Player, Faction & Race breakdown\n"
+        "• <code>/dbinfo</code> — Supabase table sizes, rows & pool\n"
+        "• <code>/eval &lt;python&gt;</code> — Execute async Python\n"
+        "• <code>/clearbattles</code> • <code>/maint &lt;on|off&gt;</code>\n\n"
         "▸ <b>PLAYER GOD CONTROLS</b>\n"
-        "• <code>/inspect &lt;id|reply&gt;</code> — Full player X-Ray\n"
-        "• <code>/resetuser &lt;id|reply&gt;</code> — Wipe & reset user back to /start\n"
-        "• <code>/add &lt;id|reply&gt; &lt;berries|exp|stat_points|bounty|infamy|item_id&gt; &lt;amt&gt;</code>\n"
-        "• <code>/set &lt;id|reply&gt; &lt;level|fruit|weapon|region|haki&gt; &lt;value&gt;</code>\n"
-        "• <code>/refund &lt;id&gt; &lt;berries|exp|item_id&gt; &lt;amt&gt; &lt;reason&gt;</code>\n\n"
+        "• <code>/inspect &lt;id|reply&gt;</code> • <code>/resetuser &lt;id|reply&gt;</code>\n"
+        "• <code>/add &lt;id|reply&gt; &lt;field|item&gt; &lt;amt&gt;</code> <i>(berries, bank, exp, level, pts, bounty, infamy, str/vit/spd/int/acc/will, pets, items, shards)</i>\n"
+        "• <code>/set &lt;id|reply&gt; &lt;level|fruit|weapon|region|haki&gt; &lt;val&gt;</code>\n"
+        "• <code>/refund &lt;id&gt; &lt;what&gt; &lt;amt&gt; &lt;reason&gt;</code>\n\n"
         "▸ <b>WORLD, MODS & ASSETS</b>\n"
-        "• <code>/sunday &lt;on|off&gt;</code>  |  <code>/spawnyonko &lt;yonko_kaido|yonko_shanks&gt;</code>\n"
-        "• <code>/news &lt;headline&gt;</code> — Inject headline into /newspaper\n"
-        "• <code>/gban &lt;id|reply&gt; [reason]</code>  |  <code>/ungban &lt;id&gt;</code>\n"
-        "• <code>/jail &lt;id|reply&gt; &lt;1-6&gt;</code>  |  <code>/unjail &lt;id|reply&gt;</code>\n"
-        "• <code>/sudo &lt;add|remove&gt; &lt;id|reply&gt;</code>\n"
+        "• <code>/sunday &lt;on|off&gt;</code> • <code>/spawnyonko &lt;id&gt;</code> • <code>/news &lt;text&gt;</code>\n"
+        "• <code>/gban</code> • <code>/ungban</code> • <code>/jail</code> • <code>/unjail</code> • <code>/sudo</code>\n"
         "• <code>/addasset</code> • <code>/syncassets</code> • <code>/backup</code> • <code>/broadcast</code>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [btn("⚡ /ping", callback_data="dev:ping"), btn("📊 /sys", callback_data="dev:sys")],
-        [btn("🗄️ /backup", callback_data="dev:backup"), btn("🖼️ /syncassets", callback_data="dev:sync")],
+        [btn("👥 /users", callback_data="dev:users"), btn("🗄️ /dbinfo", callback_data="dev:dbinfo")],
+        [btn("💾 /backup", callback_data="dev:backup"), btn("🖼️ /syncassets", callback_data="dev:sync")],
     ])
     await message.answer(text, reply_markup=kb)
 
@@ -88,16 +99,76 @@ async def cb_dev_panel(callback: CallbackQuery):
     if not is_owner(callback.from_user.id):
         return
     act = callback.data.split(":")[1]
+    await callback.answer()
     if act == "ping":
         await cmd_ping(callback.message)
     elif act == "sys":
         await cmd_sys(callback.message)
+    elif act == "users":
+        await cmd_users(callback.message)
+    elif act == "dbinfo":
+        await cmd_dbinfo(callback.message)
     elif act == "backup":
         await cmd_backup(callback.message)
     elif act == "sync":
         await cmd_syncassets(callback.message)
-    await callback.answer()
 
+# ==========================================
+# /eval — ASYNC PYTHON EVALUATOR (OWNER ONLY!)
+# ==========================================
+@router.message(Command("eval"))
+async def cmd_eval(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split(maxsplit=1)
+    if len(parts) < 2:
+        return await message.reply("Usage: <code>/eval &lt;python code&gt;</code>")
+
+    code = parts[1].strip()
+    if code.startswith("```"):
+        code = "\n".join(code.split("\n")[1:])
+        if code.endswith("```"):
+            code = code[:-3].strip()
+
+    env = {
+        "bot": message.bot,
+        "message": message,
+        "msg": message,
+        "reply": message.reply_to_message,
+        "db": db,
+        "pool": db.pool,
+        "config": config,
+        "os": os,
+        "json": json,
+        "asyncio": asyncio,
+    }
+
+    indented = "\n".join(f"    {line}" for line in code.splitlines())
+    fn_code = f"async def __eval_fn():\n{indented}\n"
+    buf = io.StringIO()
+
+    t0 = time.perf_counter()
+    try:
+        exec(fn_code, env)
+        with contextlib.redirect_stdout(buf):
+            ret = await env["__eval_fn"]()
+        out = buf.getvalue()
+        if ret is not None:
+            out += (f"\n=> {ret!r}" if out else repr(ret))
+        result = out.strip() or "✅ Executed (no output)"
+    except Exception:
+        result = traceback.format_exc()
+
+    ms = (time.perf_counter() - t0) * 1000.0
+    if len(result) > 3600:
+        doc = BufferedInputFile(result.encode("utf-8"), filename="eval_output.txt")
+        return await message.reply_document(doc, caption=f"🐍 Eval output ({ms:.1f} ms)")
+
+    await message.reply(f"🐍 <b>EVAL</b> (<code>{ms:.1f} ms</code>)\n<pre><code>{html.escape(result)}</code></pre>")
+
+# ==========================================
+# /ping, /sys, /users, /dbinfo
+# ==========================================
 @router.message(Command("ping"))
 async def cmd_ping(message: Message):
     if not is_sudo(message.from_user.id):
@@ -108,7 +179,7 @@ async def cmd_ping(message: Message):
     db_ms = await db.get_db_ping_ms()
 
     region_hint = (
-        "\n⚠️ <i>DB Ping &gt; 80ms! Put Render & Supabase in the SAME region (e.g. Frankfurt) for ~25ms!</i>"
+        "\n⚠️ <i>DB Ping &gt; 80ms! Put Render & Supabase in the SAME region (Frankfurt) for ~25ms!</i>"
         if db_ms > 80 else "\n✅ <i>Fast same-region DB link!</i>"
     )
     await msg.edit_text(
@@ -145,6 +216,211 @@ async def cmd_sys(message: Message):
         f"💾 Bot RAM: <code>{ram_mb:.1f} MB</code> / 512 MB ({mem.percent}%)"
     )
 
+@router.message(Command("users"))
+async def cmd_users(message: Message):
+    if not is_sudo(message.from_user.id):
+        return
+    async with db.pool.acquire() as conn:
+        total = await conn.fetchval("SELECT COUNT(*) FROM players WHERE character_name != 'Banned User'")
+        today_new = await conn.fetchval(
+            "SELECT COUNT(*) FROM players WHERE (created_at AT TIME ZONE 'UTC')::DATE = (NOW() AT TIME ZONE 'UTC')::DATE"
+        )
+        factions = await conn.fetch(
+            "SELECT faction, COUNT(*) AS cnt FROM players WHERE is_banned = FALSE GROUP BY faction ORDER BY cnt DESC"
+        )
+        top_lv = await conn.fetch(
+            "SELECT user_id, character_name, level, berries FROM players WHERE is_banned = FALSE ORDER BY level DESC, exp DESC LIMIT 5"
+        )
+
+    fac_line = " | ".join(f"{r['faction'].title()}: <code>{r['cnt']}</code>" for r in factions) or "None"
+    top_lines = "\n".join(
+        f"• <b>{html.escape(r['character_name'])}</b> [<code>{r['user_id']}</code>] — Lv.{r['level']} ({r['berries']:,} ฿)"
+        for r in top_lv
+    ) or "• No players yet"
+
+    await message.answer(
+        f"👥 <b>VOYAGER DEMOGRAPHICS</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"• Total Registered: <code>{total}</code>  |  New Today (UTC): <code>+{today_new}</code>\n"
+        f"• Factions: {fac_line}\n\n"
+        f"🏆 <b>TOP 5 HIGHEST LEVEL</b>\n{top_lines}"
+    )
+
+@router.message(Command("dbinfo"))
+async def cmd_dbinfo(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    db_ms = await db.get_db_ping_ms()
+    tables = ["players", "inventory", "player_pets", "player_quests", "crews", "media_assets", "world_state", "world_news"]
+
+    async with db.pool.acquire() as conn:
+        db_size = await conn.fetchval("SELECT pg_size_pretty(pg_database_size(current_database()))")
+        tbl_lines = []
+        for tbl in tables:
+            cnt = await conn.fetchval(f"SELECT COUNT(*) FROM {tbl}")
+            sz = await conn.fetchval(f"SELECT pg_size_pretty(pg_total_relation_size('{tbl}'))")
+            tbl_lines.append(f"• <code>{tbl:<14}</code> {cnt:>5} rows ({sz})")
+
+    pool_sz = db.pool.get_size()
+    idle_sz = db.pool.get_idle_size()
+    await message.answer(
+        f"🗄️ <b>SUPABASE POSTGRES INFO</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"• Total DB Size: <code>{db_size}</code>\n"
+        f"• Ping: <code>{db_ms:.1f} ms</code>  |  Pool: <code>{pool_sz - idle_sz}/{pool_sz} active</code>\n\n"
+        f"▸ <b>TABLES</b>\n" + "\n".join(tbl_lines)
+    )
+
+# ==========================================
+# /add (COMPLETELY FIXED — Stats, Level, Auto-Level EXP, Pets, Shards, Items!)
+# ==========================================
+@router.message(Command("add"))
+async def cmd_add(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split()
+    if message.reply_to_message and len(parts) == 3:
+        target_id = message.reply_to_message.from_user.id
+        field, raw_amt = parts[1].lower(), parts[2]
+    elif len(parts) == 4 and parts[1].isdigit():
+        target_id = int(parts[1])
+        field, raw_amt = parts[2].lower(), parts[3]
+    else:
+        return await message.reply(
+            "Usage: <code>/add &lt;id|reply&gt; &lt;field|item_id&gt; &lt;amount&gt;</code>\n"
+            "Fields: <code>berries, bank, exp, level, pts, bounty, infamy, fruit_exp, str, vit, spd, int, acc, will</code>\n"
+            "Or any Pet ID, Weapon ID, Fruit Shard, or Shop item ID!"
+        )
+
+    if not raw_amt.lstrip("-").isdigit():
+        return await message.reply("❌ Amount must be an integer.")
+    amount = int(raw_amt)
+
+    direct_cols = {
+        "berries": "berries",
+        "bank": "bank_berries",
+        "stat_points": "stat_points",
+        "pts": "stat_points",
+        "bounty": "bounty",
+        "infamy": "criminality",
+        "criminality": "criminality",
+        "fruit_exp": "fruit_exp",
+        "str": "str_stat",
+        "vit": "vit_stat",
+        "spd": "spd_stat",
+        "int": "int_stat",
+        "acc": "acc_stat",
+        "will": "will_stat",
+    }
+
+    async with db.pool.acquire() as conn:
+        p = await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", target_id)
+        if not p:
+            return await message.reply(f"❌ Player <code>{target_id}</code> not found in DB (must /start first).")
+
+        if field == "exp":
+            new_lv = p["level"]
+            new_exp = max(0, p["exp"] + amount)
+            gained_pts = 0
+            while new_exp >= exp_needed(new_lv):
+                new_exp -= exp_needed(new_lv)
+                new_lv += 1
+                pts = 15 if new_lv in (20, 40, 60, 80, 100) else 5
+                if p["race"] == "human" and new_lv % 10 == 0:
+                    pts += 2
+                gained_pts += pts
+            await conn.execute(
+                "UPDATE players SET level = $1, exp = $2, stat_points = stat_points + $3 WHERE user_id = $4",
+                new_lv, new_exp, gained_pts, target_id,
+            )
+            detail = f"+{amount:,} EXP (Now Lv.{new_lv}, +{gained_pts} Stat Pts)"
+
+        elif field in ("level", "lv"):
+            new_lv = max(1, p["level"] + amount)
+            pts_gain = max(0, amount) * 5
+            await conn.execute(
+                "UPDATE players SET level = $1, stat_points = stat_points + $2 WHERE user_id = $3",
+                new_lv, pts_gain, target_id,
+            )
+            detail = f"Level {p['level']} → {new_lv} (+{pts_gain} Stat Pts)"
+
+        elif field in direct_cols:
+            col = direct_cols[field]
+            new_val = await conn.fetchval(
+                f"UPDATE players SET {col} = GREATEST(0, {col} + $1) WHERE user_id = $2 RETURNING {col}",
+                amount, target_id,
+            )
+            detail = f"{amount:+,} {field} (Now: {new_val:,})"
+
+        elif field in PETS:
+            for _ in range(max(1, min(10, amount))):
+                await conn.execute("INSERT INTO player_pets (user_id, pet_id) VALUES ($1, $2)", target_id, field)
+            await conn.execute(
+                "UPDATE players SET active_pet_id = COALESCE(active_pet_id, $1) WHERE user_id = $2",
+                field, target_id,
+            )
+            detail = f"Added Pet: {PETS[field]['name']}"
+
+        else:
+            item_id = f"shard_{field}" if field in DEVIL_FRUITS else field
+            if item_id.startswith("shard_"):
+                itype = "shard"
+            elif item_id in WEAPONS:
+                itype = "weapon"
+            elif item_id in SHOP_ITEMS:
+                itype = SHOP_ITEMS[item_id]["type"]
+            else:
+                itype = "material"
+
+            new_qty = await conn.fetchval(
+                """
+                INSERT INTO inventory (user_id, item_id, item_type, quantity)
+                VALUES ($1, $2, $3, GREATEST(0, $4))
+                ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = GREATEST(0, inventory.quantity + $4)
+                RETURNING quantity
+                """,
+                target_id, item_id, itype, amount,
+            )
+            detail = f"{amount:+,}x {item_id} [{itype}] (Now: {new_qty})"
+
+    await log_admin(message.bot, f"⚡ <b>/add</b> → <code>{target_id}</code> | {detail}")
+    await message.reply(f"⚡ <b>Granted to <code>{target_id}</code>:</b> {detail}")
+
+@router.message(Command("set"))
+async def cmd_set(message: Message):
+    if not is_owner(message.from_user.id):
+        return
+    parts = message.text.split()
+    if message.reply_to_message and len(parts) == 3:
+        target_id = message.reply_to_message.from_user.id
+        field, val = parts[1].lower(), parts[2]
+    elif len(parts) == 4 and parts[1].isdigit():
+        target_id = int(parts[1])
+        field, val = parts[2].lower(), parts[3]
+    else:
+        return await message.reply("Usage: <code>/set &lt;id|reply&gt; &lt;level|fruit|weapon|region|haki&gt; &lt;value&gt;</code>")
+
+    async with db.pool.acquire() as conn:
+        if field == "level" and val.isdigit():
+            await conn.execute("UPDATE players SET level = $1 WHERE user_id = $2", int(val), target_id)
+        elif field == "fruit" and (val in DEVIL_FRUITS or val == "none"):
+            fid = None if val == "none" else val
+            await conn.execute("UPDATE players SET fruit_id = $1, fruit_tier = $2 WHERE user_id = $3", fid, 1 if fid else 0, target_id)
+        elif field == "weapon" and val in WEAPONS:
+            await conn.execute("UPDATE players SET weapon_id = $1 WHERE user_id = $2", val, target_id)
+        elif field == "region" and val in ("east_blue", "paradise", "new_world"):
+            await conn.execute(
+                "UPDATE players SET current_region = $1, unlocked_regions = ARRAY['east_blue', 'paradise', 'new_world'] WHERE user_id = $2",
+                val, target_id,
+            )
+        elif field == "haki" and val.isdigit():
+            hv = int(val)
+            await conn.execute("UPDATE players SET haki_armament = $1, haki_observation = $1, haki_conqueror = $1 WHERE user_id = $2", hv, target_id)
+        else:
+            return await message.reply("❌ Invalid field or value.")
+
+    await message.reply(f"🛠️ Set <code>{field} = {val}</code> for <code>{target_id}</code>.")
+
 @router.message(Command("inspect"))
 async def cmd_inspect(message: Message):
     if not is_sudo(message.from_user.id):
@@ -161,7 +437,7 @@ async def cmd_inspect(message: Message):
         return await message.reply("❌ Player not found.")
 
     await message.answer(
-        f"🔍 <b>GOD X-RAY: {p['character_name']}</b> [<code>{target_id}</code>]\n"
+        f"🔍 <b>GOD X-RAY: {html.escape(p['character_name'])}</b> [<code>{target_id}</code>]\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"• Race/Faction: <code>{p['race']}</code> / <code>{p['faction']}</code>\n"
         f"• Lv: <code>{p['level']}</code> | EXP: <code>{p['exp']:,}</code> | Pts: <code>{p['stat_points']}</code>\n"
@@ -293,76 +569,6 @@ async def cmd_sunday_toggle(message: Message):
             json.dumps({"open": open_flag}),
         )
     await message.reply(f"🃏 Sunday Black Market override: <b>{'OPEN' if open_flag else 'CLOSED'}</b>.")
-
-@router.message(Command("add"))
-async def cmd_add(message: Message):
-    if not is_owner(message.from_user.id):
-        return
-    parts = message.text.split()
-    if message.reply_to_message and len(parts) == 3:
-        target_id = message.reply_to_message.from_user.id
-        field, raw_amt = parts[1].lower(), parts[2]
-    elif len(parts) == 4 and parts[1].isdigit():
-        target_id = int(parts[1])
-        field, raw_amt = parts[2].lower(), parts[3]
-    else:
-        return await message.reply("Usage: <code>/add &lt;user_id|reply&gt; &lt;berries|exp|stat_points|bounty|infamy|item_id&gt; &lt;amount&gt;</code>")
-
-    if not raw_amt.lstrip("-").isdigit():
-        return await message.reply("❌ Amount must be an integer.")
-    amount = int(raw_amt)
-    col_map = {"berries": "berries", "exp": "exp", "stat_points": "stat_points", "bounty": "bounty", "infamy": "criminality"}
-
-    async with db.pool.acquire() as conn:
-        if field in col_map:
-            col = col_map[field]
-            res = await conn.execute(f"UPDATE players SET {col} = GREATEST(0, {col} + $1) WHERE user_id = $2", amount, target_id)
-        else:
-            itype = "shard" if field.startswith("shard_") else ("weapon" if field in WEAPONS else "tool")
-            await conn.execute(
-                "INSERT INTO inventory (user_id, item_id, item_type, quantity) VALUES ($1, $2, $3, $4) "
-                "ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = GREATEST(0, inventory.quantity + $4)",
-                target_id, field, itype, amount,
-            )
-            res = "INVENTORY UPDATED"
-
-    await log_admin(message.bot, f"⚡ <b>/add</b> → <code>{target_id}</code> | <code>+{amount:,} {field}</code>")
-    await message.reply(f"⚡ Granted <code>{amount:+,} {field}</code> to <code>{target_id}</code> ({res}).")
-
-@router.message(Command("set"))
-async def cmd_set(message: Message):
-    if not is_owner(message.from_user.id):
-        return
-    parts = message.text.split()
-    if message.reply_to_message and len(parts) == 3:
-        target_id = message.reply_to_message.from_user.id
-        field, val = parts[1].lower(), parts[2]
-    elif len(parts) == 4 and parts[1].isdigit():
-        target_id = int(parts[1])
-        field, val = parts[2].lower(), parts[3]
-    else:
-        return await message.reply("Usage: <code>/set &lt;id|reply&gt; &lt;level|fruit|weapon|region|haki&gt; &lt;value&gt;</code>")
-
-    async with db.pool.acquire() as conn:
-        if field == "level" and val.isdigit():
-            await conn.execute("UPDATE players SET level = $1 WHERE user_id = $2", int(val), target_id)
-        elif field == "fruit" and (val in DEVIL_FRUITS or val == "none"):
-            fid = None if val == "none" else val
-            await conn.execute("UPDATE players SET fruit_id = $1, fruit_tier = $2 WHERE user_id = $3", fid, 1 if fid else 0, target_id)
-        elif field == "weapon" and val in WEAPONS:
-            await conn.execute("UPDATE players SET weapon_id = $1 WHERE user_id = $2", val, target_id)
-        elif field == "region" and val in ("east_blue", "paradise", "new_world"):
-            await conn.execute(
-                "UPDATE players SET current_region = $1, unlocked_regions = ARRAY['east_blue', 'paradise', 'new_world'] WHERE user_id = $2",
-                val, target_id,
-            )
-        elif field == "haki" and val.isdigit():
-            hv = int(val)
-            await conn.execute("UPDATE players SET haki_armament = $1, haki_observation = $1, haki_conqueror = $1 WHERE user_id = $2", hv, target_id)
-        else:
-            return await message.reply("❌ Invalid field or value.")
-
-    await message.reply(f"🛠️ Set <code>{field} = {val}</code> for <code>{target_id}</code>.")
 
 @router.message(Command("gban"))
 async def cmd_gban(message: Message):
@@ -503,21 +709,63 @@ async def cmd_backup(message: Message):
         await message.bot.send_document(message.from_user.id, document=doc, caption=f"🗄️ Supabase Backup ({len(gz_bytes)/1024:.1f} KB)")
     await status_msg.edit_text(f"✅ Backup complete ({len(gz_bytes)/1024:.1f} KB).")
 
+# ==========================================
+# /broadcast (FIXED — Supports Text OR Reply to Media/Posts + RetryAfter!)
+# ==========================================
 @router.message(Command("broadcast"))
 async def cmd_broadcast(message: Message):
     if not is_owner(message.from_user.id):
         return
-    text = message.text.split(maxsplit=1)
-    if len(text) < 2:
-        return await message.reply("Usage: <code>/broadcast &lt;HTML message&gt;</code>")
+
+    reply_msg = message.reply_to_message
+    parts = message.text.split(maxsplit=1)
+    text_payload = parts[1] if len(parts) > 1 else None
+
+    if not reply_msg and not text_payload:
+        return await message.reply(
+            "Usage:\n• <code>/broadcast &lt;HTML message&gt;</code>\n• Or <b>reply</b> to any photo/GIF/post with <code>/broadcast</code>!"
+        )
+
     async with db.pool.acquire() as conn:
-        users = await conn.fetch("SELECT user_id FROM players WHERE is_banned = FALSE")
+        users = await conn.fetch("SELECT user_id FROM players WHERE is_banned = FALSE AND character_name != 'Banned User'")
+
+    total = len(users)
+    status = await message.reply(f"📢 Broadcasting to <code>{total}</code> players...")
     sent = 0
-    for r in users:
+    failed = 0
+
+    for idx, r in enumerate(users, start=1):
+        uid = r["user_id"]
         try:
-            await message.bot.send_message(r["user_id"], f"📢 <b>WORLD ANNOUNCEMENT</b>\n━━━━━━━━━━━━━━━━━━\n{text[1]}")
+            if reply_msg:
+                await reply_msg.copy_to(chat_id=uid)
+            else:
+                await message.bot.send_message(uid, f"📢 <b>WORLD ANNOUNCEMENT</b>\n━━━━━━━━━━━━━━━━━━\n{text_payload}")
             sent += 1
-            await asyncio.sleep(0.05)
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after + 0.5)
+            try:
+                if reply_msg:
+                    await reply_msg.copy_to(chat_id=uid)
+                else:
+                    await message.bot.send_message(uid, f"📢 <b>WORLD ANNOUNCEMENT</b>\n━━━━━━━━━━━━━━━━━━\n{text_payload}")
+                sent += 1
+            except Exception:
+                failed += 1
+        except (TelegramForbiddenError, TelegramBadRequest):
+            failed += 1
         except Exception:
-            pass
-    await message.reply(f"📢 Delivered to <code>{sent}/{len(users)}</code> players.")
+            failed += 1
+
+        if idx % 25 == 0:
+            try:
+                await status.edit_text(f"📢 Broadcasting... <code>{idx}/{total}</code> (✅ {sent} | ❌ {failed})")
+            except Exception:
+                pass
+        await asyncio.sleep(0.05)
+
+    await status.edit_text(
+        f"📢 <b>BROADCAST COMPLETE</b>\n"
+        f"▸ Delivered: <code>{sent}/{total}</code>\n"
+        f"▸ Blocked/Failed: <code>{failed}</code>"
+    )

@@ -8,9 +8,10 @@ from utils.ui_helpers import btn
 REGISTERED_CACHE: set[int] = set()
 
 SUDO_COMMANDS = {
-    "/dev", "/sys", "/gban", "/ungban", "/add", "/set", "/refund",
-    "/sunday", "/spawnyonko", "/jail", "/unjail", "/addasset",
-    "/syncassets", "/backup", "/broadcast"
+    "/dev", "/sys", "/ping", "/eval", "/users", "/dbinfo",
+    "/inspect", "/resetuser", "/clearbattles", "/maint", "/sudo", "/news",
+    "/gban", "/ungban", "/add", "/set", "/refund", "/sunday", "/spawnyonko",
+    "/jail", "/unjail", "/addasset", "/syncassets", "/backup", "/broadcast"
 }
 
 class RegistrationMiddleware(BaseMiddleware):

@@ -8,7 +8,7 @@ from utils.ui_helpers import btn
 REGISTERED_CACHE: set[int] = set()
 
 SUDO_COMMANDS = {
-    "/sys", "/gban", "/ungban", "/give", "/refund",
+    "/dev", "/sys", "/gban", "/ungban", "/add", "/set", "/refund",
     "/jail", "/unjail", "/addasset", "/syncassets", "/backup", "/broadcast"
 }
 
@@ -23,7 +23,6 @@ class RegistrationMiddleware(BaseMiddleware):
         if not user:
             return await handler(event, data)
 
-        # Always let /start and FSM onboarding states pass
         state = data.get("state")
         if state:
             current_state = await state.get_state()
@@ -38,16 +37,14 @@ class RegistrationMiddleware(BaseMiddleware):
                 return await handler(event, data)
             if user.id in config.SUDO_IDS and cmd in SUDO_COMMANDS:
                 return await handler(event, data)
-            # Ignore normal group chatter that isn't a bot command
             if event.chat.type != "private" and not text.startswith("/"):
                 return await handler(event, data)
 
         if isinstance(event, CallbackQuery):
             cb_data = event.data or ""
-            if cb_data.startswith("reg:"):
+            if cb_data.startswith("reg:") or (user.id == config.OWNER_ID and cb_data.startswith("dev:")):
                 return await handler(event, data)
 
-        # Check registration cache -> fallback to DB once
         uid = user.id
         if uid not in REGISTERED_CACHE:
             async with db.pool.acquire() as conn:
@@ -71,7 +68,7 @@ class RegistrationMiddleware(BaseMiddleware):
                             reply_markup=kb,
                         )
                     else:
-                        await event.answer("⚓ You haven't set sail yet! Tap /start to create your character.")
+                        await event.answer("⚓ You haven't set sail yet! Tap /start and complete character creation first.")
                     return
 
         return await handler(event, data)

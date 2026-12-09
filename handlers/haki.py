@@ -1,0 +1,148 @@
+import random
+from aiogram import F, Router
+from aiogram.filters import Command
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from database import db
+from game.haki import (
+    BLACK_BLADE_COST,
+    BLACK_BLADE_MIN_LV,
+    HAKI_BRANCHES,
+    get_haki_cost,
+    get_req_level,
+)
+from game.weapons import WEAPONS
+from utils.ui_helpers import btn, send_with_optional_media, smart_edit
+
+router = Router()
+
+def haki_menu_data(p: dict) -> tuple[str, InlineKeyboardMarkup]:
+    lv = p["level"]
+    race = p["race"]
+    refused = p["refused_fruit"]
+    discount = "\n🔥 <i>Pure Haki Path Active: 25% Berry Discount Applied!</i>" if refused else ""
+
+    lines = [
+        "⚡ <b>HAKI MASTERY TEMPLE</b>",
+        "━━━━━━━━━━━━━━━━━━━━━",
+        f"💰 Pocket: <code>{p['berries']:,} ฿</code>  |  Lv: <code>{lv}</code>{discount}\n",
+    ]
+    rows = []
+    col_map = {
+        "armament": "haki_armament",
+        "observation": "haki_observation",
+        "conqueror": "haki_conqueror",
+    }
+
+    for key, info in HAKI_BRANCHES.items():
+        cur = p[col_map[key]]
+        lines.append(f"{info['emoji']} <b>{info['name']}</b> — Tier <code>{cur}/3</code>")
+        if cur > 0:
+            lines.append(f"<i>{info['tiers'][cur]}</i>")
+        if cur < 3:
+            nxt = cur + 1
+            req = get_req_level(key, nxt, race)
+            cost = get_haki_cost(key, nxt, refused)
+            if key == "conqueror" and nxt == 1:
+                odds = min(100, 15 + (p.get("conq_pity", 0) * 15))
+                lines.append(f"▸ Trial T1 (Lv.{req}+): <code>{cost:,} ฿</code> (Awaken Odds: <code>{odds}%</code>)")
+                rows.append([btn(f"👑 Conqueror Trial ({cost:,} ฿)", callback_data="haki:up:conqueror", style="danger")])
+            else:
+                lines.append(f"▸ Next T{nxt} (Lv.{req}+): <code>{cost:,} ฿</code>")
+                rows.append([btn(f"{info['emoji']} Train {key.title()} T{nxt}", callback_data=f"haki:up:{key}")])
+        lines.append("")
+
+    w = WEAPONS.get(p["weapon_id"], WEAPONS["rusty_cutlass"])
+    if w.get("black_blade_eligible") and not p["is_black_blade"]:
+        lines.append(
+            f"🖤 <b>BLACK BLADE FORGING ({w['name']})</b>\n"
+            f"▸ Requires Lv.{BLACK_BLADE_MIN_LV}+, Armament T2+, & <code>{BLACK_BLADE_COST:,} ฿</code> (+25% Weapon ATK!)"
+        )
+        rows.append([btn("🖤 Forge Black Blade", callback_data="haki:blackblade")])
+
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+@router.message(Command("haki"))
+async def cmd_haki(message: Message):
+    if message.chat.type != "private":
+        return await message.reply("🔒 Train your Haki in Private Chat: <code>/haki</code>")
+    async with db.pool.acquire() as conn:
+        p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", message.from_user.id))
+    text, kb = haki_menu_data(p)
+    await message.answer(text, reply_markup=kb)
+
+@router.callback_query(F.data.startswith("haki:up:"))
+async def cb_haki_up(callback: CallbackQuery):
+    branch = callback.data.split(":")[2]
+    uid = callback.from_user.id
+    col_map = {"armament": "haki_armament", "observation": "haki_observation", "conqueror": "haki_conqueror"}
+    col = col_map.get(branch)
+    if not col:
+        return await callback.answer("Invalid branch.", show_alert=True)
+
+    async with db.pool.acquire() as conn:
+        p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
+        cur = p[col]
+        if cur >= 3:
+            return await callback.answer("Already MAX Tier 3!", show_alert=True)
+        nxt = cur + 1
+        req = get_req_level(branch, nxt, p["race"])
+        if p["level"] < req:
+            return await callback.answer(f"🔒 Requires Level {req}!", show_alert=True)
+        cost = get_haki_cost(branch, nxt, p["refused_fruit"])
+        if p["berries"] < cost:
+            return await callback.answer(f"💰 Need {cost:,} ฿!", show_alert=True)
+
+        await conn.execute("UPDATE players SET berries = berries - $1 WHERE user_id = $2", cost, uid)
+
+        if branch == "conqueror" and nxt == 1:
+            odds = min(100, 15 + (p.get("conq_pity", 0) * 15))
+            if random.random() * 100 >= odds:
+                await conn.execute("UPDATE players SET conq_pity = conq_pity + 1 WHERE user_id = $1", uid)
+                p_new = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
+                text, kb = haki_menu_data(p_new)
+                await smart_edit(callback, f"💨 <b>The King's Will slumbers...</b> (+15% Trial Odds next try!)\n\n{text}", reply_markup=kb)
+                return await callback.answer("Trial failed — odds increased!")
+
+            await conn.execute("UPDATE players SET haki_conqueror = 1, conq_pity = 0 WHERE user_id = $1", uid)
+            await conn.execute(
+                "INSERT INTO world_news (category, headline) VALUES ('haki', $1)",
+                f"SUPREME KING AWAKENED: {p['epithet']} {p['character_name']} unleashed Haoshoku Haki!",
+            )
+            p_new = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
+            text, kb = haki_menu_data(p_new)
+            await smart_edit(callback, f"👑⚡ <b>BLACK LIGHTNING ERUPTS! CONQUEROR'S HAKI AWAKENED!</b>\n\n{text}", reply_markup=kb, asset_key="anim_haki_clash")
+            return await callback.answer("👑 Haoshoku Awakened!")
+
+        await conn.execute(f"UPDATE players SET {col} = $1 WHERE user_id = $2", nxt, uid)
+        p_new = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
+
+    text, kb = haki_menu_data(p_new)
+    await smart_edit(callback, f"⚡ <b>{HAKI_BRANCHES[branch]['name']} upgraded to Tier {nxt}!</b>\n\n{text}", reply_markup=kb)
+    await callback.answer(f"Upgraded to T{nxt}!")
+
+@router.callback_query(F.data == "haki:blackblade")
+async def cb_black_blade(callback: CallbackQuery):
+    uid = callback.from_user.id
+    async with db.pool.acquire() as conn:
+        p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
+        w = WEAPONS.get(p["weapon_id"], WEAPONS["rusty_cutlass"])
+        if not w.get("black_blade_eligible") or p["is_black_blade"]:
+            return await callback.answer("Weapon ineligible or already Black Blade.", show_alert=True)
+        if p["level"] < BLACK_BLADE_MIN_LV or p["haki_armament"] < 2:
+            return await callback.answer(f"🔒 Need Lv.{BLACK_BLADE_MIN_LV}+ and Armament T2+!", show_alert=True)
+        if p["berries"] < BLACK_BLADE_COST:
+            return await callback.answer(f"💰 Need {BLACK_BLADE_COST:,} ฿!", show_alert=True)
+
+        await conn.execute(
+            "UPDATE players SET berries = berries - $1, is_black_blade = TRUE WHERE user_id = $2",
+            BLACK_BLADE_COST, uid,
+        )
+        await conn.execute(
+            "INSERT INTO world_news (category, headline) VALUES ('weapon', $1)",
+            f"BLACK BLADE FORGED: {p['epithet']} {p['character_name']} turned {w['name']} into a permanent Kokuto!",
+        )
+        p_new = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
+
+    text, kb = haki_menu_data(p_new)
+    await smart_edit(callback, f"🖤⚔️ <b>KOKUTO FORGED! {w['name']} is now a permanent Black Blade (+25% ATK)!</b>\n\n{text}", reply_markup=kb)
+    await callback.answer("🖤 Black Blade Forged!")

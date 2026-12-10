@@ -1,11 +1,9 @@
 import asyncio
 from io import BytesIO
-from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFont, ImageOps
 from aiogram import Bot
 
-# Strict RAM guard on Render 512MB container (max 2 Pillow renders at once)
 RENDER_SEM = asyncio.Semaphore(2)
-
 FONT_SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
 FONT_SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
@@ -17,96 +15,119 @@ def load_font(path: str, size: int):
 
 def center_text(draw: ImageDraw.ImageDraw, text: str, y: int, width: int, font, fill):
     bbox = draw.textbbox((0, 0), text, font=font)
-    tw = bbox[2] - bbox[0]
-    x = (width - tw) // 2
+    x = (width - (bbox[2] - bbox[0])) // 2
     draw.text((x, y), text, font=font, fill=fill)
 
+def draw_berry_symbol(draw: ImageDraw.ImageDraw, x: int, y: int, font, fill):
+    """Draws the iconic double-barred One Piece Berry symbol."""
+    draw.text((x, y), "B", font=font, fill=fill)
+    bbox = draw.textbbox((x, y), "B", font=font)
+    cx = (bbox[0] + bbox[2]) // 2
+    draw.line([(cx - 4, bbox[1] - 4), (cx - 4, bbox[3] + 4)], fill=fill, width=3)
+    draw.line([(cx + 3, bbox[1] - 4), (cx + 3, bbox[3] + 4)], fill=fill, width=3)
+
 def _render_poster_sync(player: dict, pfp_bytes: bytes | None, crew_name: str | None) -> bytes:
-    W, H = 640, 880
+    W, H = 640, 900
     is_marine = player["faction"] == "marine"
 
     if is_marine:
-        bg_color = (22, 34, 56)       # Navy Justice Blue
-        border_color = (212, 175, 55) # Gold trim
-        ink = (240, 244, 248)
-        sub_ink = (212, 175, 55)
+        base = Image.new("RGB", (W, H), (20, 32, 54))
+        border_col = (212, 175, 55)
+        ink = (242, 245, 248)
+        accent = (212, 175, 55)
     else:
-        bg_color = (219, 198, 158)    # Aged Parchment
-        border_color = (72, 48, 28)   # Dark Sepia Ink
-        ink = (48, 30, 18)
-        sub_ink = (96, 56, 32)
+        # Authentic weathered parchment grain
+        base = Image.new("RGB", (W, H), (222, 200, 160))
+        noise = Image.effect_noise((W, H), 16).convert("RGB")
+        base = Image.blend(base, noise, 0.09)
+        border_col = (68, 44, 24)
+        ink = (52, 32, 18)
+        accent = (88, 52, 28)
 
-    img = Image.new("RGB", (W, H), bg_color)
-    draw = ImageDraw.Draw(img)
+    draw = ImageDraw.Draw(base)
 
-    # Outer ornate frames
-    draw.rectangle([16, 16, W - 16, H - 16], outline=border_color, width=6)
-    draw.rectangle([28, 28, W - 28, H - 28], outline=border_color, width=2)
+    # Outer & inner parchment borders + corner vignette ticks
+    draw.rectangle([14, 14, W - 14, H - 14], outline=border_col, width=5)
+    draw.rectangle([24, 24, W - 24, H - 24], outline=border_col, width=2)
 
-    f_title = load_font(FONT_SERIF, 74 if not is_marine else 52)
-    f_sub = load_font(FONT_SERIF, 34)
-    f_name = load_font(FONT_SERIF, 42)
+    f_wanted = load_font(FONT_SERIF, 82 if not is_marine else 48)
+    f_dead = load_font(FONT_SERIF, 36)
+    f_name = load_font(FONT_SERIF, 48)
     f_bounty = load_font(FONT_SANS, 38)
-    f_small = load_font(FONT_SANS, 20)
+    f_micro = load_font(FONT_SANS, 12)
+    f_marine = load_font(FONT_SERIF, 28)
 
     if is_marine:
-        center_text(draw, "MARINE JUSTICE", 48, W, f_title, sub_ink)
-        center_text(draw, "OFFICIAL FLEET DOSSIER", 118, W, f_small, ink)
+        center_text(draw, "MARINE JUSTICE", 42, W, f_wanted, accent)
+        center_text(draw, "WORLD GOVERNMENT OFFICIAL DOSSIER", 104, W, load_font(FONT_SANS, 18), ink)
     else:
-        center_text(draw, "WANTED", 42, W, f_title, ink)
+        center_text(draw, "WANTED", 34, W, f_wanted, ink)
+        draw.line([(48, 128), (W - 48, 128)], fill=border_col, width=3)
 
-    # Portrait Frame (480 x 360)
-    px0, py0, px1, py1 = 80, 155, W - 80, 515
-    draw.rectangle([px0 - 4, py0 - 4, px1 + 4, py1 + 4], outline=border_color, width=4)
+    # Portrait Frame
+    px0, py0, px1, py1 = 76, 148, W - 76, 520
+    draw.rectangle([px0 - 5, py0 - 5, px1 + 5, py1 + 5], outline=border_col, width=5)
 
     if pfp_bytes:
         try:
             pfp = Image.open(BytesIO(pfp_bytes)).convert("RGB")
             pfp = ImageOps.fit(pfp, (px1 - px0, py1 - py0), method=Image.Resampling.LANCZOS)
             if not is_marine:
-                # Warm vintage parchment blend
-                pfp = ImageEnhance.Color(pfp).enhance(0.65)
-                pfp = ImageEnhance.Contrast(pfp).enhance(1.12)
-            img.paste(pfp, (px0, py0))
+                pfp = ImageEnhance.Color(pfp).enhance(0.68)
+                pfp = ImageEnhance.Contrast(pfp).enhance(1.10)
+            base.paste(pfp, (px0, py0))
         except Exception:
             draw.rectangle([px0, py0, px1, py1], fill=(55, 65, 81))
     else:
-        draw.rectangle([px0, py0, px1, py1], fill=(45, 52, 64))
-        center_text(draw, f"RACE: {player['race'].upper()}", 315, W, f_sub, (210, 210, 210))
+        draw.rectangle([px0, py0, px1, py1], fill=(52, 58, 68))
+        center_text(draw, player["race"].upper(), 310, W, f_dead, (220, 220, 220))
 
-    # Below Portrait
+    # Curly scroll flourishes left & right (authentic poster style)
+    if not is_marine:
+        f_curl = load_font(FONT_SERIF, 78)
+        draw.text((34, 540), "{", font=f_curl, fill=accent)
+        draw.text((W - 76, 540), "}", font=f_curl, fill=accent)
+
+    # DEAD OR ALIVE / JUSTICE
+    center_text(draw, "JUSTICE OFFICER" if is_marine else "DEAD OR ALIVE", 540, W, f_dead, accent if is_marine else ink)
+
+    # ONLY Character Name (NO 'Rookie' squeeze!)
+    char_name = player["character_name"].upper()
+    if len(char_name) > 15:
+        f_name = load_font(FONT_SERIF, 36)
+    center_text(draw, char_name, 595, W, f_name, ink)
+
+    # Drawn Berry Glyph + Spaced Bounty Number + Trailing '-'
+    bounty_str = f"{player['bounty']:,} -"
     if is_marine:
-        center_text(draw, "JUSTICE OFFICER", 538, W, f_sub, sub_ink)
+        center_text(draw, f"INFAMY CLEARED: {player['bounty']:,}", 675, W, load_font(FONT_SANS, 28), accent)
     else:
-        center_text(draw, "DEAD OR ALIVE", 538, W, f_sub, ink)
+        bbox = draw.textbbox((0, 0), bounty_str, font=f_bounty)
+        num_w = bbox[2] - bbox[0]
+        start_x = (W - (num_w + 46)) // 2
+        draw_berry_symbol(draw, start_x, 672, f_bounty, ink)
+        draw.text((start_x + 42, 672), bounty_str, font=f_bounty, fill=ink)
 
-    full_name = f"{player['epithet']} {player['character_name']}".upper()
-    if len(full_name) > 20:
-        f_name = load_font(FONT_SERIF, 30)
-    center_text(draw, full_name, 592, W, f_name, ink)
+    # Crew / Fleet tag cleanly above footer
+    affil = f"{'FLEET' if is_marine else 'CREW'}: {crew_name.upper()}" if crew_name else player["epithet"].upper()
+    center_text(draw, affil, 745, W, load_font(FONT_SANS, 20), accent)
 
-    if is_marine:
-        val_line = f"INFAMY HUNTED: B {player['bounty']:,}"
-    else:
-        val_line = f"B {player['bounty']:,}-"
-    center_text(draw, val_line, 665, W, f_bounty, sub_ink if is_marine else ink)
+    # Bottom Authentic Fine-Print + MARINE Stamp
+    draw.text((46, H - 84), "KONO SAKUHIN HA FICTION DETHUNODE JITSUZAISURU", font=f_micro, fill=accent)
+    draw.text((46, H - 68), "JINBUTSU DANTAI SONOTA NO SOSHIKI TO DOITSU NO MEISHOU", font=f_micro, fill=accent)
+    draw.text((46, H - 52), "GA GEKICHU NI TOUJYOU SHITATOSTEMO JITSUZAI NA MONOTOHA ISSAI.", font=f_micro, fill=accent)
 
-    crew_line = f"{'FLEET' if is_marine else 'CREW'}: {crew_name.upper()}" if crew_name else "NO AFFILIATION"
-    center_text(draw, crew_line, 735, W, f_small, ink)
+    stamp = "WORLD GOVT" if is_marine else "MARINE"
+    sbbox = draw.textbbox((0, 0), stamp, font=f_marine)
+    draw.text((W - 46 - (sbbox[2] - sbbox[0]), H - 82), stamp, font=f_marine, fill=ink)
 
-    footer_right = "WORLD GOVT" if is_marine else "MARINE"
-    draw.text((48, H - 72), f"LV.{player['level']} • {player['race'].upper()}", font=f_small, fill=sub_ink)
-    bbox = draw.textbbox((0, 0), footer_right, font=f_small)
-    draw.text((W - 48 - (bbox[2] - bbox[0]), H - 72), footer_right, font=f_small, fill=ink)
-
-    # Impel Down Captured Stamp!
     if player.get("jail_level", 0) > 0:
-        stamp_font = load_font(FONT_SANS, 44)
-        draw.rectangle([90, 300, W - 90, 380], fill=(165, 22, 22), outline=(255, 255, 255), width=4)
-        center_text(draw, f"IMPEL DOWN LV.{player['jail_level']}", 316, W, stamp_font, (255, 255, 255))
+        f_jail = load_font(FONT_SANS, 42)
+        draw.rectangle([76, 300, W - 76, 376], fill=(165, 22, 22), outline=(255, 255, 255), width=4)
+        center_text(draw, f"IMPEL DOWN LV.{player['jail_level']}", 316, W, f_jail, (255, 255, 255))
 
     out = BytesIO()
-    img.save(out, format="PNG", optimize=True)
+    base.save(out, format="PNG", optimize=True)
     return out.getvalue()
 
 async def generate_poster_bytes(bot: Bot, player: dict, crew_name: str | None = None) -> bytes:

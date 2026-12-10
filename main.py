@@ -27,6 +27,7 @@ from handlers.explore import router as explore_router
 from handlers.fight import router as fight_router
 from handlers.fruit import router as fruit_router
 from handlers.haki import router as haki_router
+from handlers.info import router as info_router
 from handlers.newspaper_quests import router as news_router
 from handlers.owner_sudo import router as sudo_router
 from handlers.poster import router as poster_router
@@ -38,9 +39,7 @@ from handlers.travel_gate import router as travel_router
 from middlewares.ban_check import GlobalBanMiddleware
 from middlewares.registration import REGISTERED_CACHE, RegistrationMiddleware
 
-# Reduce Python garbage-collection micro-stutters on 512MB container
 gc.set_threshold(2000, 20, 20)
-
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 fsm_storage = PostgresFSMStorage()
@@ -91,12 +90,9 @@ async def keepalive_check(request: web.Request):
     return web.Response(text="OK - Supabase & Render Alive")
 
 async def preload_hot_caches():
-    """Pre-warms registered users and active FSM onboarding states into RAM for 0ms reads."""
     async with db.pool.acquire() as conn:
-        reg_rows, fsm_rows = await asyncio.gather(
-            conn.fetch("SELECT user_id FROM players WHERE character_name != 'Banned User'"),
-            conn.fetch("SELECT storage_key, state, data FROM fsm_states"),
-        )
+        reg_rows = await conn.fetch("SELECT user_id FROM players WHERE character_name != 'Banned User'")
+        fsm_rows = await conn.fetch("SELECT storage_key, state, data FROM fsm_states")
     REGISTERED_CACHE.update(r["user_id"] for r in reg_rows)
     for r in fsm_rows:
         data = json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"] or {})
@@ -106,10 +102,7 @@ async def preload_hot_caches():
 async def notify_startup_async(bot: Bot):
     if config.LOG_CHANNEL_ID:
         try:
-            await bot.send_message(
-                config.LOG_CHANNEL_ID,
-                f"🟢 <b>One Piece RPG Online!</b>\n🌐 <code>{config.WEBHOOK_URL}</code>",
-            )
+            await bot.send_message(config.LOG_CHANNEL_ID, f"🟢 <b>One Piece RPG Online!</b>\n🌐 <code>{config.WEBHOOK_URL}</code>")
         except Exception as e:
             logger.warning(f"Startup log failed: {e}")
 
@@ -118,13 +111,8 @@ async def on_startup(bot: Bot):
     await preload_hot_caches()
     if config.WEBHOOK_URL.startswith("https://"):
         webhook_target = f"{config.WEBHOOK_URL}/webhook"
-        await bot.set_webhook(
-            url=webhook_target,
-            secret_token=config.WEBHOOK_SECRET,
-            drop_pending_updates=True,
-        )
+        await bot.set_webhook(url=webhook_target, secret_token=config.WEBHOOK_SECRET, drop_pending_updates=True)
         logger.info(f"Webhook set to {webhook_target}")
-
     asyncio.create_task(notify_startup_async(bot))
 
 async def on_shutdown(bot: Bot):
@@ -137,20 +125,13 @@ async def global_error_handler(event: ErrorEvent, bot: Bot):
     logger.error(f"Unhandled error:\n{tb}")
     if config.OWNER_ID:
         try:
-            await bot.send_message(
-                config.OWNER_ID,
-                f"🚨 <b>BOT ERROR</b>\n<pre><code>{html.escape(tb[-1500:])}</code></pre>",
-            )
+            await bot.send_message(config.OWNER_ID, f"🚨 <b>BOT ERROR</b>\n<pre><code>{html.escape(tb[-1500:])}</code></pre>")
         except Exception:
             pass
 
 def main():
     session = AiohttpSession(limit=100)
-    bot = Bot(
-        token=config.BOT_TOKEN,
-        session=session,
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
+    bot = Bot(token=config.BOT_TOKEN, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher(storage=fsm_storage)
     dp.errors.register(global_error_handler)
 
@@ -161,6 +142,7 @@ def main():
 
     dp.include_router(sudo_router)
     dp.include_router(start_router)
+    dp.include_router(info_router)
     dp.include_router(social_router)
     dp.include_router(fruit_router)
     dp.include_router(explore_router)
@@ -181,12 +163,7 @@ def main():
     app.router.add_get("/", html_dashboard)
     app.router.add_get("/keepalive", keepalive_check)
 
-    SimpleRequestHandler(
-        dispatcher=dp,
-        bot=bot,
-        secret_token=config.WEBHOOK_SECRET,
-    ).register(app, path="/webhook")
-
+    SimpleRequestHandler(dispatcher=dp, bot=bot, secret_token=config.WEBHOOK_SECRET).register(app, path="/webhook")
     setup_application(app, dp, bot=bot)
     web.run_app(app, host="0.0.0.0", port=config.PORT)
 

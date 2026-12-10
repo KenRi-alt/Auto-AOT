@@ -120,6 +120,19 @@ CREATE TABLE IF NOT EXISTS world_news (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS fsm_states (
+    storage_key TEXT PRIMARY KEY,
+    state TEXT DEFAULT NULL,
+    data JSONB DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    session_key TEXT PRIMARY KEY,
+    payload JSONB NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_players_bounty ON players(bounty DESC);
 CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(user_id);
 CREATE INDEX IF NOT EXISTS idx_news_date ON world_news(utc_date);
@@ -160,6 +173,34 @@ async def init_db():
             s = json.loads(sudo_raw) if isinstance(sudo_raw, str) else sudo_raw
             for uid in s.get("ids", []):
                 config.SUDO_IDS.add(int(uid))
+
+async def save_session(session_key: str, payload: dict):
+    if not pool:
+        return
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO sessions (session_key, payload, updated_at)
+            VALUES ($1, $2::jsonb, NOW())
+            ON CONFLICT (session_key) DO UPDATE SET payload = $2::jsonb, updated_at = NOW()
+            """,
+            session_key, json.dumps(payload, default=str),
+        )
+
+async def load_session(session_key: str) -> dict | None:
+    if not pool:
+        return None
+    async with pool.acquire() as conn:
+        raw = await conn.fetchval("SELECT payload FROM sessions WHERE session_key = $1", session_key)
+    if not raw:
+        return None
+    return json.loads(raw) if isinstance(raw, str) else dict(raw)
+
+async def delete_session(session_key: str):
+    if not pool:
+        return
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM sessions WHERE session_key = $1", session_key)
 
 async def get_db_ping_ms() -> float:
     t0 = time.perf_counter()

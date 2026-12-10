@@ -1,11 +1,14 @@
+import asyncio
+import gc
 import html
+import json
 import logging
 import traceback
 from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
-from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import ErrorEvent
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 
@@ -17,6 +20,7 @@ except ImportError:
 
 import config
 from database import db
+from database.fsm_storage import PostgresFSMStorage
 from handlers.crews import router as crews_router
 from handlers.endgame import router as endgame_router
 from handlers.explore import router as explore_router
@@ -32,10 +36,14 @@ from handlers.start import router as start_router
 from handlers.story import router as story_router
 from handlers.travel_gate import router as travel_router
 from middlewares.ban_check import GlobalBanMiddleware
-from middlewares.registration import RegistrationMiddleware
+from middlewares.registration import REGISTERED_CACHE, RegistrationMiddleware
+
+# Reduce Python garbage-collection micro-stutters on 512MB container
+gc.set_threshold(2000, 20, 20)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+fsm_storage = PostgresFSMStorage()
 
 async def html_dashboard(request: web.Request):
     stats = await db.get_public_stats()
@@ -82,17 +90,20 @@ async def keepalive_check(request: web.Request):
     await db.keep_supabase_alive()
     return web.Response(text="OK - Supabase & Render Alive")
 
-async def on_startup(bot: Bot):
-    await db.init_db()
-    if config.WEBHOOK_URL.startswith("https://"):
-        webhook_target = f"{config.WEBHOOK_URL}/webhook"
-        await bot.set_webhook(
-            url=webhook_target,
-            secret_token=config.WEBHOOK_SECRET,
-            drop_pending_updates=True,
+async def preload_hot_caches():
+    """Pre-warms registered users and active FSM onboarding states into RAM for 0ms reads."""
+    async with db.pool.acquire() as conn:
+        reg_rows, fsm_rows = await asyncio.gather(
+            conn.fetch("SELECT user_id FROM players WHERE character_name != 'Banned User'"),
+            conn.fetch("SELECT storage_key, state, data FROM fsm_states"),
         )
-        logger.info(f"Webhook set to {webhook_target}")
+    REGISTERED_CACHE.update(r["user_id"] for r in reg_rows)
+    for r in fsm_rows:
+        data = json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"] or {})
+        fsm_storage._mem[r["storage_key"]] = (r["state"], data)
+    logger.info(f"Preloaded {len(REGISTERED_CACHE)} users, {len(fsm_storage._mem)} FSM states, {len(db.MEDIA_RAM_CACHE)} media assets.")
 
+async def notify_startup_async(bot: Bot):
     if config.LOG_CHANNEL_ID:
         try:
             await bot.send_message(
@@ -102,7 +113,22 @@ async def on_startup(bot: Bot):
         except Exception as e:
             logger.warning(f"Startup log failed: {e}")
 
+async def on_startup(bot: Bot):
+    await db.init_db()
+    await preload_hot_caches()
+    if config.WEBHOOK_URL.startswith("https://"):
+        webhook_target = f"{config.WEBHOOK_URL}/webhook"
+        await bot.set_webhook(
+            url=webhook_target,
+            secret_token=config.WEBHOOK_SECRET,
+            drop_pending_updates=True,
+        )
+        logger.info(f"Webhook set to {webhook_target}")
+
+    asyncio.create_task(notify_startup_async(bot))
+
 async def on_shutdown(bot: Bot):
+    await fsm_storage.close()
     await db.close_db()
     await bot.session.close()
 
@@ -119,11 +145,13 @@ async def global_error_handler(event: ErrorEvent, bot: Bot):
             pass
 
 def main():
+    session = AiohttpSession(limit=100)
     bot = Bot(
         token=config.BOT_TOKEN,
+        session=session,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    dp = Dispatcher(storage=MemoryStorage())
+    dp = Dispatcher(storage=fsm_storage)
     dp.errors.register(global_error_handler)
 
     dp.message.middleware(GlobalBanMiddleware())

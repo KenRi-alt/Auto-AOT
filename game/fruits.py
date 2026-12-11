@@ -1,9 +1,9 @@
 FRUIT_TIER_EXP = {
     1: 0,
-    2: 1200,
-    3: 4800,
-    4: 14000,
-    5: 32000,  # Also requires 1x Awakening Core + 1M Berries!
+    2: 6200,
+    3: 24800,
+    4: 474000,
+    5: 782000,  # Also requires 1x Awakening Core + 1M Berries!
 }
 
 def _f(name, alias, ftype, grade, dlv, passive, desc, starter=False, shard=False, sun=0):

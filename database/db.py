@@ -19,11 +19,16 @@ CREATE TABLE IF NOT EXISTS players (
     level INT DEFAULT 1,
     exp BIGINT DEFAULT 0,
     stat_points INT DEFAULT 0,
-    berries BIGINT DEFAULT 500,
+    berries BIGINT DEFAULT 250,
     bank_berries BIGINT DEFAULT 0,
     bounty BIGINT DEFAULT 0,
     criminality INT DEFAULT 0,
+    marine_merit INT DEFAULT 0,
+    kills_total INT DEFAULT 0,
+    kills_today INT DEFAULT 0,
+    kills_date DATE DEFAULT (NOW() AT TIME ZONE 'UTC')::DATE,
     current_region TEXT DEFAULT 'east_blue',
+    current_sector TEXT DEFAULT 'foosha_reef',
     unlocked_regions TEXT[] DEFAULT ARRAY['east_blue'],
     str_stat INT DEFAULT 5,
     vit_stat INT DEFAULT 5,
@@ -34,11 +39,18 @@ CREATE TABLE IF NOT EXISTS players (
     fruit_id TEXT DEFAULT NULL,
     fruit_tier INT DEFAULT 0,
     fruit_exp BIGINT DEFAULT 0,
+    fruit_id_2 TEXT DEFAULT NULL,
+    fruit_tier_2 INT DEFAULT 0,
+    fruit_exp_2 BIGINT DEFAULT 0,
     fruit_draft_options TEXT[] DEFAULT NULL,
     refused_fruit BOOLEAN DEFAULT FALSE,
     active_shard_focus TEXT DEFAULT NULL,
     weapon_id TEXT DEFAULT 'rusty_cutlass',
     weapon_upgrade INT DEFAULT 0,
+    weapon_durability INT DEFAULT 50,
+    weapon_max_durability INT DEFAULT 50,
+    weapon_ore TEXT DEFAULT NULL,
+    weapon_kills INT DEFAULT 0,
     is_black_blade BOOLEAN DEFAULT FALSE,
     haki_armament INT DEFAULT 0,
     haki_observation INT DEFAULT 0,
@@ -47,6 +59,8 @@ CREATE TABLE IF NOT EXISTS players (
     story_stage INT DEFAULT 0,
     active_pet_id TEXT DEFAULT NULL,
     crew_id BIGINT DEFAULT NULL,
+    crew_contribution BIGINT DEFAULT 0,
+    crew_role TEXT DEFAULT 'member',
     last_salary_at TIMESTAMPTZ DEFAULT NULL,
     jail_level INT DEFAULT 0,
     jail_until TIMESTAMPTZ DEFAULT NULL,
@@ -94,9 +108,31 @@ CREATE TABLE IF NOT EXISTS crews (
     faction TEXT NOT NULL,
     level INT DEFAULT 1,
     exp BIGINT DEFAULT 0,
+    renown BIGINT DEFAULT 0,
     treasury BIGINT DEFAULT 0,
+    ship_level INT DEFAULT 1,
+    manifesto TEXT DEFAULT '',
     crew_chat_id BIGINT DEFAULT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS hit_contracts (
+    contract_id SERIAL PRIMARY KEY,
+    hirer_id BIGINT NOT NULL,
+    target_id BIGINT NOT NULL,
+    reward_berries BIGINT NOT NULL,
+    status TEXT DEFAULT 'open',
+    claimed_by BIGINT DEFAULT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS world_seats (
+    seat_key TEXT PRIMARY KEY,
+    seat_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    holder_user_id BIGINT DEFAULT NULL,
+    npc_boss_id TEXT NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS media_assets (
@@ -136,7 +172,41 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_players_bounty ON players(bounty DESC);
 CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(user_id);
 CREATE INDEX IF NOT EXISTS idx_news_date ON world_news(utc_date);
+CREATE INDEX IF NOT EXISTS idx_contracts_status ON hit_contracts(status, target_id);
 """
+
+MIGRATIONS = [
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS ban_reason TEXT DEFAULT NULL;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS fruit_draft_options TEXT[] DEFAULT NULL;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS referred_by BIGINT DEFAULT NULL;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS referral_count INT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS conq_pity INT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS story_stage INT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS marine_merit INT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS kills_total INT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS kills_today INT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS kills_date DATE DEFAULT (NOW() AT TIME ZONE 'UTC')::DATE;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS current_sector TEXT DEFAULT 'foosha_reef';",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS fruit_id_2 TEXT DEFAULT NULL;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS fruit_tier_2 INT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS fruit_exp_2 BIGINT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS weapon_durability INT DEFAULT 50;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS weapon_max_durability INT DEFAULT 50;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS weapon_ore TEXT DEFAULT NULL;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS weapon_kills INT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS crew_contribution BIGINT DEFAULT 0;",
+    "ALTER TABLE players ADD COLUMN IF NOT EXISTS crew_role TEXT DEFAULT 'member';",
+    "ALTER TABLE crews ADD COLUMN IF NOT EXISTS renown BIGINT DEFAULT 0;",
+    "ALTER TABLE crews ADD COLUMN IF NOT EXISTS ship_level INT DEFAULT 1;",
+    "ALTER TABLE crews ADD COLUMN IF NOT EXISTS manifesto TEXT DEFAULT '';",
+]
+
+SEED_SEATS = [
+    ("emperor_1", "emperor", "Emperor of the Beasts", "yonko_kaido"),
+    ("emperor_2", "emperor", "Red-Haired Emperor", "yonko_shanks"),
+    ("emperor_3", "emperor", "Totto Land Emperor", "yonko_bigmom"),
+    ("emperor_4", "emperor", "Darkness Emperor", "yonko_blackbeard"),
+]
 
 async def init_db():
     global pool, BANNED_USERS, MEDIA_RAM_CACHE, MAINTENANCE_MODE
@@ -148,12 +218,15 @@ async def init_db():
     )
     async with pool.acquire() as conn:
         await conn.execute(SCHEMA_SQL)
-        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS ban_reason TEXT DEFAULT NULL;")
-        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS fruit_draft_options TEXT[] DEFAULT NULL;")
-        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS referred_by BIGINT DEFAULT NULL;")
-        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS referral_count INT DEFAULT 0;")
-        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS conq_pity INT DEFAULT 0;")
-        await conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS story_stage INT DEFAULT 0;")
+        for sql in MIGRATIONS:
+            await conn.execute(sql)
+
+        for s_key, s_type, title, npc_id in SEED_SEATS:
+            await conn.execute(
+                "INSERT INTO world_seats (seat_key, seat_type, title, npc_boss_id) "
+                "VALUES ($1, $2, $3, $4) ON CONFLICT (seat_key) DO NOTHING",
+                s_key, s_type, title, npc_id,
+            )
 
         banned_rows = await conn.fetch("SELECT user_id FROM players WHERE is_banned = TRUE")
         BANNED_USERS = {r["user_id"] for r in banned_rows}
@@ -179,11 +252,8 @@ async def save_session(session_key: str, payload: dict):
         return
     async with pool.acquire() as conn:
         await conn.execute(
-            """
-            INSERT INTO sessions (session_key, payload, updated_at)
-            VALUES ($1, $2::jsonb, NOW())
-            ON CONFLICT (session_key) DO UPDATE SET payload = $2::jsonb, updated_at = NOW()
-            """,
+            "INSERT INTO sessions (session_key, payload, updated_at) VALUES ($1, $2::jsonb, NOW()) "
+            "ON CONFLICT (session_key) DO UPDATE SET payload = $2::jsonb, updated_at = NOW()",
             session_key, json.dumps(payload, default=str),
         )
 
@@ -213,11 +283,8 @@ async def keep_supabase_alive():
         return
     async with pool.acquire() as conn:
         await conn.execute(
-            """
-            INSERT INTO world_state (key, value, updated_at)
-            VALUES ('heartbeat', '{"status": "alive"}'::jsonb, NOW())
-            ON CONFLICT (key) DO UPDATE SET updated_at = NOW()
-            """
+            "INSERT INTO world_state (key, value, updated_at) VALUES ('heartbeat', '{\"status\": \"alive\"}'::jsonb, NOW()) "
+            "ON CONFLICT (key) DO UPDATE SET updated_at = NOW()"
         )
 
 async def get_public_stats() -> dict:
@@ -230,11 +297,7 @@ async def get_public_stats() -> dict:
             "SELECT character_name, epithet, faction, bounty FROM players "
             "WHERE is_banned = FALSE ORDER BY bounty DESC LIMIT 5"
         )
-        return {
-            "players": players or 0,
-            "crews": crews or 0,
-            "top_bounties": [dict(r) for r in top],
-        }
+        return {"players": players or 0, "crews": crews or 0, "top_bounties": [dict(r) for r in top]}
 
 async def close_db():
     global pool

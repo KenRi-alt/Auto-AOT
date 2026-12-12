@@ -1,44 +1,53 @@
-# True One Piece Haki System (Unlocks at Lv 60, Skypiean Mantra at Lv 40!)
-# Fruitless players (refused_fruit=True) get a 25% Berry discount & stronger Haki!
+HAKI_LORE_LOCKED = (
+    "⚡ <b>THE NEW WORLD WALL — WHY LV. 60?</b>\n"
+    "<blockquote><i>\"In Paradise, blades and Devil Fruits decide battles. In the New World, "
+    "Logia Admirals are untouchable and Dragon Scales shatter ordinary steel. Your body "
+    "must survive 60 levels of bloodshed before awakening true Haki without collapsing!\"</i></blockquote>\n\n"
+    "▸ <b>Busoshoku (Armament):</b> Hardens limbs in obsidian steel to strike Logia bodies & pierce Boss Scales.\n"
+    "▸ <b>Kenbunshoku (Observation):</b> Reads enemy intent, exposes hidden hosts & unlocks Future Sight.\n"
+    "▸ <b>Haoshoku (Conqueror's):</b> King's lightning—triggers Sky-Split Clashes & kills enemy Future Sight!\n\n"
+    "<i>(Skypieans awaken Observation Tier 1 early at Lv. 40 via innate Mantra!)</i>"
+)
 
 HAKI_BRANCHES = {
     "armament": {
         "name": "Busoshoku (Armament)",
         "emoji": "🛡️",
-        "req_lv": {1: 60, 2: 75, 3: 90},
-        "cost": {1: 500_000, 2: 1_500_000, 3: 4_000_000},
+        "req_lv": {1: 60, 2: 75, 3: 92},
+        "cost": {1: 500_000, 2: 1_500_000, 3: 4_500_000},
         "tiers": {
-            1: "Hardening (Black Coating) — Pierces ALL Logia intangibility + +10% Armor Pen.",
-            2: "Emission (No-Touch Flow) — +20% Armor Pen & ignores contact burn/thorns.",
-            3: "Ryuo (Internal Destruction) — +40% Armor Pen; shatters Dragon & Seraphim scales!",
+            1: "<b>Koka (Black Hardening):</b> Coats strikes in obsidian steel. Pierces ALL Logia intangibility, +15% Armor Pen & +10% DEF.",
+            2: "<b>Emission (No-Touch Flow):</b> Projects Haki outward—ignores contact recoil (Goro/Doku/Magu) & pierces 28% Armor.",
+            3: "<b>Ryuo (Internal Destruction):</b> Shatters targets from the inside! Bypasses 55% Armor, Dragon Scales & breaks Guard Blocks.",
         },
     },
     "observation": {
         "name": "Kenbunshoku (Observation)",
         "emoji": "👁️",
-        "req_lv": {1: 60, 2: 75, 3: 92},  # Tier 1 is Lv 40 for Skypieans!
-        "cost": {1: 500_000, 2: 1_500_000, 3: 4_500_000},
+        "req_lv": {1: 60, 2: 75, 3: 94},
+        "cost": {1: 500_000, 2: 1_500_000, 3: 4_800_000},
         "tiers": {
-            1: "Mantra Aura Sense — +4% Dodge & reveals true enemy threat data.",
-            2: "Presence Read — +10% Dodge & sharpens Observation Parry counters.",
-            3: "Future Sight — +18% Dodge & reveals lethal Boss turns early!",
+            1: "<b>Aura Sense:</b> +8% Dodge, +10% Accuracy & unmasks hidden Biscuit/Armor Host HP.",
+            2: "<b>Intent Read:</b> +14% Dodge; warns early before lethal Boss Heavy/Ultimate turns.",
+            3: "<b>Future Sight (10s Foresight):</b> Every 3 rounds, automatically evades a non-AoE strike & counters!",
         },
     },
     "conqueror": {
         "name": "Haoshoku (Conqueror's)",
         "emoji": "👑",
-        "req_lv": {1: 70, 2: 85, 3: 100},
-        "cost": {1: 2_500_000, 2: 5_000_000, 3: 8_500_000},
+        "req_lv": {1: 70, 2: 86, 3: 102},
+        "cost": {1: 2_500_000, 2: 5_500_000, 3: 9_500_000},
         "tiers": {
-            1: "King's Presence — Awakened via Rare Trial! +15% WILL Clash & Second Wind boost.",
-            2: "Sky-Splitting Pressure — Auto-weakens low-tier foes & +20% Clash dominance.",
-            3: "ACoC (Conqueror's Infusion) — Black lightning coating (+35% multiplicative DMG!).",
+            1: "<b>King's Presence:</b> Weakens non-Conqueror foes (-15% ATK Turn 1) & boosts Second Wind survival.",
+            2: "<b>Sky-Splitting Pressure:</b> Triggers Haki Clashes in PvP/Bosses & +25% Clash dominance.",
+            3: "<b>Haoshoku Infusion (ACoC):</b> Black-red lightning (+38% DMG), suppresses enemy Future Sight & cuts Phoenix heals by 40%!",
         },
     },
 }
 
-BLACK_BLADE_COST = 5_000_000
+BLACK_BLADE_COST = 2_500_000
 BLACK_BLADE_MIN_LV = 80
+BLACK_BLADE_REQ_KILLS = 500
 
 def get_haki_cost(branch: str, next_tier: int, refused_fruit: bool) -> int:
     base = HAKI_BRANCHES[branch]["cost"][next_tier]

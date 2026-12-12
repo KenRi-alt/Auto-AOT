@@ -21,6 +21,19 @@ async def download_bytes(url: str) -> tuple[bytes, str]:
             ext = ".gif" if clean_url.lower().endswith(".gif") else (".mp4" if clean_url.lower().endswith(".mp4") else ".jpg")
             return data, ext
 
+async def upload_to_catbox(raw_bytes: bytes, filename: str) -> str:
+    """Uploads bytes to catbox.moe and returns permanent https://files.catbox.moe/... URL."""
+    form = aiohttp.FormData()
+    form.add_field("reqtype", "fileupload")
+    form.add_field("fileToUpload", raw_bytes, filename=filename)
+    timeout = aiohttp.ClientTimeout(total=30)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.post("https://catbox.moe/user/api.php", data=form) as resp:
+            txt = (await resp.text()).strip()
+            if resp.status != 200 or not txt.startswith("https://"):
+                raise RuntimeError(f"Catbox upload failed ({resp.status}): {txt[:80]}")
+            return txt
+
 async def save_cached_file_id(asset_key: str, media_type: str, source_url: str, file_id: str):
     async with db.pool.acquire() as conn:
         await conn.execute(
@@ -56,12 +69,12 @@ async def cache_single_asset(bot: Bot, asset_key: str, media_type: str, catbox_u
     except Exception as e:
         if target_chat != config.OWNER_ID and config.OWNER_ID:
             logger.warning(f"STORAGE_CHANNEL_ID failed ({e}), caching via OWNER_ID DM...")
-            input_retry = BufferedInputFile(raw_bytes, filename=f"{asset_key}{ext}")
+            retry_file = BufferedInputFile(raw_bytes, filename=f"{asset_key}{ext}")
             if media_type == "animation":
-                msg = await bot.send_animation(chat_id=config.OWNER_ID, animation=input_retry, caption=f"🎬 {asset_key}")
+                msg = await bot.send_animation(chat_id=config.OWNER_ID, animation=retry_file, caption=f"🎬 {asset_key}")
                 file_id = msg.animation.file_id
             else:
-                msg = await bot.send_photo(chat_id=config.OWNER_ID, photo=input_retry, caption=f"🖼️ {asset_key}")
+                msg = await bot.send_photo(chat_id=config.OWNER_ID, photo=retry_file, caption=f"🖼️ {asset_key}")
                 file_id = msg.photo[-1].file_id
         else:
             raise
@@ -83,7 +96,7 @@ async def get_media_file_id(bot: Bot, asset_key: str) -> tuple[str | None, str]:
         db.MEDIA_RAM_CACHE[asset_key] = (row["telegram_file_id"], row["media_type"])
         return row["telegram_file_id"], row["media_type"]
 
-    if row and row["catbox_url"] and row["catbox_url"] != "telegram_direct":
+    if row and row["catbox_url"] and row["catbox_url"].startswith("http"):
         file_id = await cache_single_asset(bot, asset_key, row["media_type"], row["catbox_url"])
         return file_id, row["media_type"]
 
@@ -101,30 +114,25 @@ async def sync_all_assets(bot: Bot) -> tuple[int, int, list[str]]:
     failures: list[str] = []
 
     async with db.pool.acquire() as conn:
-        existing = await conn.fetch("SELECT asset_key, catbox_url, telegram_file_id FROM media_assets")
+        existing = await conn.fetch("SELECT asset_key, media_type, catbox_url, telegram_file_id FROM media_assets")
         existing_map = {r["asset_key"]: r for r in existing}
 
     for key, (m_type, url) in ASSETS_MANIFEST.items():
         clean_url = url.split("#")[0].strip()
         row = existing_map.get(key)
-
         if not clean_url:
-            # If user cleared a Catbox link back to "", remove old Catbox cache (keep telegram_direct uploads!)
-            if row and row["catbox_url"] != "telegram_direct":
-                await delete_cached_asset(key)
+            if row and row["telegram_file_id"]:
+                db.MEDIA_RAM_CACHE[key] = (row["telegram_file_id"], row["media_type"])
             skipped_empty += 1
             continue
-
         if row and row["telegram_file_id"] and row["catbox_url"] == clean_url:
             db.MEDIA_RAM_CACHE[key] = (row["telegram_file_id"], m_type)
             continue
-
         try:
             await cache_single_asset(bot, key, m_type, clean_url)
             synced += 1
             await asyncio.sleep(0.4)
         except Exception as e:
-            logger.error(f"Asset sync failed for {key}: {e}")
             failures.append(f"{key}: {str(e)[:80]}")
 
     return synced, skipped_empty, failures

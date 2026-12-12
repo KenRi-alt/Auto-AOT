@@ -30,79 +30,51 @@ async def cmd_help(message: Message):
 
 @router.message(Command("seats"))
 async def cmd_seats(message: Message):
-    """Displays the 4 Living Emperors of the Sea (NPC or Usurper Players!)."""
+    """Ranked 1 to 5 Emperors of the Sea."""
     async with db.pool.acquire() as conn:
         seats = await conn.fetch(
-            "SELECT s.title, s.npc_boss_id, s.holder_user_id, p.character_name, p.bounty "
-            "FROM world_seats s LEFT JOIN players p ON s.holder_user_id = p.user_id ORDER BY s.seat_key"
+            "SELECT s.seat_key, s.title, s.npc_boss_id, s.holder_user_id, p.character_name, COALESCE(p.bounty, 0) AS bounty "
+            "FROM world_seats s LEFT JOIN players p ON s.holder_user_id = p.user_id "
+            "ORDER BY (s.holder_user_id IS NULL) ASC, COALESCE(p.bounty, 0) DESC, s.seat_key ASC"
         )
     lines = []
-    for s in seats:
+    for idx, s in enumerate(seats[:5], start=1):
         if s["holder_user_id"] and s["character_name"]:
-            holder = f"🏴‍☠️ <b>{html.escape(s['character_name'])}</b> (฿ {s['bounty']:,})"
+            holder = f"🏴‍☠️ <b>{html.escape(s['character_name'])}</b> — <code>{s['bounty']:,} ฿</code>"
         else:
-            holder = f"👹 {MONSTERS[s['npc_boss_id']]['name']} <i>(Find in New World Storm Reefs!)</i>"
-        lines.append(f"👑 <b>{s['title']}:</b>\n   ▸ {holder}")
+            npc_name = MONSTERS.get(s["npc_boss_id"], {}).get("name", s["npc_boss_id"])
+            holder = f"👹 {html.escape(npc_name)} <i>(New World Storm Reef)</i>"
+        lines.append(f"<b>{idx}.</b> 👑 <b>{html.escape(s['title'])}</b>\n    ▸ {holder}")
+
     await message.answer(
-        "👑 <b>FOUR EMPERORS OF THE SEA</b>\n"
-        "<blockquote><i>Defeat a reigning Emperor in the New World or Ranked /fight to claim their throne!</i></blockquote>\n\n" + "\n".join(lines)
+        "👑 <b>EMPERORS OF THE SEA (TOP 5 SEATS)</b>\n"
+        "<blockquote><i>Find an Emperor in New World Storm Reefs or defeat a reigning Player in Ranked /fight to usurp their rank!</i></blockquote>\n\n"
+        + "\n".join(lines)
     )
 
 @router.message(Command("targets"))
 async def cmd_targets(message: Message):
-    """Daily Hit Board for Marines & Bounty Hunters + Private /hire Contracts!"""
     uid = message.from_user.id
     async with db.pool.acquire() as conn:
         p = await conn.fetchrow("SELECT faction FROM players WHERE user_id = $1", uid)
         if not p or p["faction"] not in ("marine", "bounty_hunter"):
             return await message.reply("🎯 Only <b>Marines</b> and <b>Bounty Hunters</b> receive Hit Targets!")
-
         if p["faction"] == "marine":
-            wanted = await conn.fetch(
-                "SELECT user_id, character_name, current_region, bounty FROM players "
-                "WHERE is_banned = FALSE AND faction IN ('pirate', 'revolutionary') AND bounty >= 10000 "
-                "ORDER BY bounty DESC LIMIT 6"
-            )
-            title = "⚓ <b>NAVY DAILY WANTED TARGETS</b>"
-            sub = "<i>Capture these pirates in Ranked /fight to lock them in Impel Down &amp; earn Merit!</i>"
+            wanted = await conn.fetch("SELECT user_id, character_name, current_region, bounty FROM players WHERE is_banned = FALSE AND faction IN ('pirate', 'revolutionary') AND bounty >= 10000 ORDER BY bounty DESC LIMIT 6")
+            title, sub = "⚓ <b>NAVY DAILY WANTED TARGETS</b>", "<i>Capture Pirates in Ranked /fight to lock them in Impel Down!</i>"
         else:
-            wanted = await conn.fetch(
-                "SELECT user_id, character_name, current_region, bounty FROM players "
-                "WHERE is_banned = FALSE AND user_id != $1 AND bounty >= 10000 "
-                "ORDER BY bounty DESC LIMIT 6", uid,
-            )
-            title = "🎯 <b>CROSS GUILD BOUNTY TARGETS</b>"
-            sub = "<i>Hunt Pirates &amp; Marines in Ranked /fight to claim Bounties &amp; Contracts!</i>"
+            wanted = await conn.fetch("SELECT user_id, character_name, current_region, bounty FROM players WHERE is_banned = FALSE AND user_id != $1 AND bounty >= 10000 ORDER BY bounty DESC LIMIT 6", uid)
+            title, sub = "🎯 <b>CROSS GUILD BOUNTY TARGETS</b>", "<i>Hunt Pirates &amp; Marines in Ranked /fight to claim Bounties &amp; Contracts!</i>"
+        contracts = await conn.fetch("SELECT c.target_id, c.reward_berries, p.character_name FROM hit_contracts c JOIN players p ON c.target_id = p.user_id WHERE c.status = 'open' ORDER BY c.reward_berries DESC LIMIT 5")
 
-        contracts = await conn.fetch(
-            "SELECT c.target_id, c.reward_berries, p.character_name, p.current_region "
-            "FROM hit_contracts c JOIN players p ON c.target_id = p.user_id "
-            "WHERE c.status = 'open' ORDER BY c.reward_berries DESC LIMIT 5"
-        )
-
-    w_lines = "\n".join(
-        f"• <b>{html.escape(w['character_name'])}</b> [<code>{w['user_id']}</code>] — <code>{w['bounty']:,} ฿</code> ({REGION_NAMES.get(w['current_region'], 'Sea')})"
-        for w in wanted
-    ) or "• No high-bounty targets right now."
-
-    c_lines = "\n".join(
-        f"• 💀 <b>{html.escape(c['character_name'])}</b> [<code>{c['target_id']}</code>] — Reward: <code>{c['reward_berries']:,} ฿</code>"
-        for c in contracts
-    ) or "• No open player /hire contracts."
-
-    await message.answer(
-        f"{title}\n<blockquote>{sub}</blockquote>\n\n{w_lines}\n\n"
-        f"📜 <b>ACTIVE /hire CONTRACTS</b>\n{c_lines}"
-    )
+    w_lines = "\n".join(f"• <b>{html.escape(w['character_name'])}</b> [<code>{w['user_id']}</code>] — <code>{w['bounty']:,} ฿</code> ({REGION_NAMES.get(w['current_region'], 'Sea')})" for w in wanted) or "• None right now."
+    c_lines = "\n".join(f"• 💀 <b>{html.escape(c['character_name'])}</b> [<code>{c['target_id']}</code>] — <code>{c['reward_berries']:,} ฿</code>" for c in contracts) or "• No open /hire contracts."
+    await message.answer(f"{title}\n<blockquote>{sub}</blockquote>\n\n{w_lines}\n\n📜 <b>ACTIVE /hire CONTRACTS</b>\n{c_lines}")
 
 @router.message(Command("hire"))
 async def cmd_hire_hunter(message: Message):
-    """Any player can place a Cross Guild Hit Contract: /hire <id|@user|reply> <berries>"""
-    hirer_id = message.from_user.id
-    parts = message.text.split()
-    target_id = None
-    raw_amt = None
-
+    hirer_id, parts = message.from_user.id, message.text.split()
+    target_id, raw_amt = None, None
     if message.reply_to_message and message.reply_to_message.from_user and len(parts) == 2:
         target_id, raw_amt = message.reply_to_message.from_user.id, parts[1]
     elif len(parts) == 3:
@@ -117,26 +89,21 @@ async def cmd_hire_hunter(message: Message):
     if not target_id or target_id == hirer_id or not raw_amt or not raw_amt.isdigit():
         return await message.reply("❌ Provide a valid target and integer Berry reward.")
     reward = int(raw_amt)
-    if reward < 25_000:
-        return await message.reply("💰 Minimum Cross Guild Contract reward is <code>25,000 ฿</code>!")
+    if reward < 25_000: return await message.reply("💰 Minimum Contract is <code>25,000 ฿</code>!")
+    total_cost = int(reward * 1.05)
 
-    total_cost = int(reward * 1.05)  # 5% Cross Guild posting fee
     async with db.pool.acquire() as conn:
         t_row = await conn.fetchrow("SELECT character_name FROM players WHERE user_id = $1 AND is_banned = FALSE", target_id)
-        if not t_row:
-            return await message.reply("❌ Target player not registered.")
+        if not t_row: return await message.reply("❌ Target not registered.")
         res = await conn.execute("UPDATE players SET berries = berries - $1 WHERE user_id = $2 AND berries >= $1", total_cost, hirer_id)
-        if res == "UPDATE 0":
-            return await message.reply(f"💰 Need <code>{total_cost:,} ฿</code> (includes 5% Cross Guild fee).")
+        if res == "UPDATE 0": return await message.reply(f"💰 Need <code>{total_cost:,} ฿</code> (includes 5% fee).")
         await conn.execute("INSERT INTO hit_contracts (hirer_id, target_id, reward_berries) VALUES ($1, $2, $3)", hirer_id, target_id, reward)
-        await conn.execute("INSERT INTO world_news (category, headline) VALUES ('contract', $1)", f"CROSS GUILD CONTRACT: A ฿{reward:,} hit was placed on {t_row['character_name']}!")
-
-    await message.reply(f"🎯 <b>CONTRACT POSTED!</b>\n▸ Target: <b>{html.escape(t_row['character_name'])}</b>\n▸ Payout: <code>{reward:,} ฿</code> (Visible to Hunters in <code>/targets</code>)")
+        await conn.execute("INSERT INTO world_news (category, headline) VALUES ('contract', $1)", f"CONTRACT: A ฿{reward:,} hit was placed on {t_row['character_name']}!")
+    await message.reply(f"🎯 <b>CONTRACT POSTED!</b>\n▸ Target: <b>{html.escape(t_row['character_name'])}</b>\n▸ Payout: <code>{reward:,} ฿</code>")
 
 @router.message(Command("bank"))
 async def cmd_bank(message: Message):
-    if message.chat.type != "private":
-        return await message.reply("🔒 Access your Vault in Private Chat.")
+    if message.chat.type != "private": return await message.reply("🔒 Access Vault in Private Chat.")
     uid, parts = message.from_user.id, message.text.split()
     async with db.pool.acquire() as conn:
         p = dict(await conn.fetchrow("SELECT berries, bank_berries FROM players WHERE user_id = $1", uid))
@@ -146,17 +113,12 @@ async def cmd_bank(message: Message):
                 amt = p["berries"] if raw == "all" else (int(raw) if raw.isdigit() else 0)
                 if amt <= 0 or amt > p["berries"]: return await message.reply("❌ Invalid amount.")
                 await conn.execute("UPDATE players SET berries = berries - $1, bank_berries = bank_berries + $1 WHERE user_id = $2", amt, uid)
-                return await message.answer(f"🏦 Deposited <code>{amt:,} ฿</code> safely into Vault!")
+                return await message.answer(f"🏦 Deposited <code>{amt:,} ฿</code> safely!")
             amt = p["bank_berries"] if raw == "all" else (int(raw) if raw.isdigit() else 0)
             if amt <= 0 or amt > p["bank_berries"]: return await message.reply("❌ Invalid amount.")
             await conn.execute("UPDATE players SET bank_berries = bank_berries - $1, berries = berries + $1 WHERE user_id = $2", amt, uid)
             return await message.answer(f"💰 Withdrew <code>{amt:,} ฿</code> to pocket!")
-
-    await message.answer(
-        f"🏦 <b>GRAND LINE VAULT</b>\n"
-        f"• 💰 Pocket: <code>{p['berries']:,} ฿</code>  |  🔒 Vault: <code>{p['bank_berries']:,} ฿</code>\n"
-        f"<blockquote><i>/bank deposit &lt;amt|all&gt; • /bank withdraw &lt;amt|all&gt;</i></blockquote>"
-    )
+    await message.answer(f"🏦 <b>GRAND LINE VAULT</b>\n• 💰 Pocket: <code>{p['berries']:,} ฿</code> | 🔒 Vault: <code>{p['bank_berries']:,} ฿</code>\n<blockquote><i>/bank deposit &lt;amt|all&gt; • /bank withdraw &lt;amt|all&gt;</i></blockquote>")
 
 async def fetch_leaderboard(mode: str) -> str:
     async with db.pool.acquire() as conn:
@@ -186,16 +148,14 @@ async def cb_top_tab(callback: CallbackQuery):
 
 @router.message(Command("impeldown"))
 async def cmd_impeldown(message: Message):
-    if message.chat.type != "private":
-        return await message.reply("⛓️ Manage Impel Down escape in Private Chat.")
+    if message.chat.type != "private": return await message.reply("⛓️ Manage Impel Down in Private Chat.")
     uid = message.from_user.id
     async with db.pool.acquire() as conn:
         p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", uid))
-        if p["jail_level"] <= 0:
-            return await message.answer("🕊️ You are free!")
+        if p["jail_level"] <= 0: return await message.answer("🕊️ You are free!")
         if p["jail_until"] and datetime.now(timezone.utc) >= p["jail_until"]:
             await conn.execute("UPDATE players SET jail_level = 0, jail_until = NULL WHERE user_id = $1", uid)
-            return await message.answer("🔓 <b>Sentence complete!</b> You walked free.")
+            return await message.answer("🔓 <b>Sentence complete!</b>")
     bail = p["jail_level"] * 25_000
     text = f"⛓️ <b>IMPEL DOWN LV.{p['jail_level']}</b>\n💰 Pocket: <code>{p['berries']:,} ฿</code>\n<blockquote><i>Bribe guards or overpower the Minotaurus (45%)!</i></blockquote>"
     kb = InlineKeyboardMarkup(inline_keyboard=[[btn("🥊 Jailbreak (45%)", callback_data="jail:break", style="danger")], [btn(f"💰 Bribe ({bail:,} ฿)", callback_data="jail:bribe")]])
@@ -236,8 +196,8 @@ async def cmd_rescue(message: Message):
         r_row = await conn.fetchrow("SELECT crew_id, character_name, berries FROM players WHERE user_id = $1", rid)
         t_row = await conn.fetchrow("SELECT crew_id, character_name, jail_level FROM players WHERE user_id = $1", tid)
         if not t_row or t_row["jail_level"] <= 0: return await message.reply("🕊️ Target isn't imprisoned.")
-        if not r_row["crew_id"] or r_row["crew_id"] != t_row["crew_id"]: return await message.reply("❌ Must be in the same Crew/Fleet!")
-        if r_row["berries"] < 20_000: return await message.reply("💰 Rescue raid costs <code>20,000 ฿</code>!")
+        if not r_row["crew_id"] or r_row["crew_id"] != t_row["crew_id"]: return await message.reply("❌ Same Crew/Fleet required!")
+        if r_row["berries"] < 20_000: return await message.reply("💰 Rescue costs <code>20,000 ฿</code>!")
         await conn.execute("UPDATE players SET berries = berries - 20000 WHERE user_id = $1", rid)
         await conn.execute("UPDATE players SET jail_level = 0, jail_until = NULL WHERE user_id = $1", tid)
     await message.reply(f"🔓💥 <b>RESCUED!</b> {html.escape(r_row['character_name'])} broke {html.escape(t_row['character_name'])} out of Impel Down!")

@@ -28,7 +28,6 @@ REGION_PETS = {
     "new_world": ["humandrill", "zeus_homie", "baby_sea_king"],
 }
 
-# 5 Distinct Wandering Merchant Archetypes (each rolls 3 random unique offers!)
 MERCHANT_ARCHETYPES = [
     {
         "title": "🗡️ Wano Traveling Swordsmith",
@@ -190,13 +189,16 @@ async def cmd_explore(message: Message):
     if p["jail_level"] > 0:
         return await message.answer(f"⛓️ Imprisoned in <b>Impel Down Lv.{p['jail_level']}</b>! Use /impeldown.")
 
-    # ZERO explore second-timer! Weighted Encounter Table (82% Mob / 6% Pet / 5% Merchant / 4% Gauntlet / 3% Fork)
+    # Strict Rare Event Table: 95% Monsters | 1.8% Pets | 1.5% Merchants | 1.2% Gauntlets | 0.5% Sea Forks
     region = p["current_region"]
-    dealer_chance = 0.05 + (PETS["news_coo"]["base_buffs"]["dealer_luck"] if p["active_pet_id"] == "news_coo" else 0.0)
+    dealer_cap = 0.015 + (0.005 if p["active_pet_id"] == "news_coo" else 0.0)
+    pet_cap = dealer_cap + 0.018
+    gauntlet_cap = pet_cap + 0.012
+    fork_cap = gauntlet_cap + 0.005
     roll = random.random()
 
-    # 1. UNIQUE WANDERING MERCHANT (See Offer button — clean!)
-    if roll < dealer_chance:
+    # 1. UNIQUE WANDERING MERCHANT (1.5% - 2.0%)
+    if roll < dealer_cap:
         arch = random.choice(MERCHANT_ARCHETYPES)
         offers = random.sample(arch["pool"], k=min(3, len(arch["pool"])))
         dealer = {"title": arch["title"], "quote": arch["quote"], "expires": time.time() + 180, "offers": offers, "bought": []}
@@ -212,8 +214,8 @@ async def cmd_explore(message: Message):
             reply_markup=kb,
         )
 
-    # 2. RARITY-WEIGHTED WILD PET ENCOUNTER (6%)
-    if roll < dealer_chance + 0.06:
+    # 2. RARITY-WEIGHTED WILD PET ENCOUNTER (1.8%)
+    if roll < pet_cap:
         reg_pet_ids = REGION_PETS.get(region, ["news_coo"])
         p_weights = [PETS[pid]["spawn_weight"] for pid in reg_pet_ids]
         pet_id = random.choices(reg_pet_ids, weights=p_weights, k=1)[0]
@@ -226,8 +228,8 @@ async def cmd_explore(message: Message):
         text = f"🐾 <b>WILD COMPANION: {pet['name']}</b> [{pet['rarity']}]\n<blockquote><i>{pet['desc']}</i></blockquote>\n{tool_hint}"
         return await send_with_optional_media(message.bot, message.chat.id, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), asset_key=pet["asset_key"])
 
-    # 3. ISLAND 3-WAVE GAUNTLET (4%)
-    if roll < dealer_chance + 0.10:
+    # 3. ISLAND 3-WAVE GAUNTLET (1.2%)
+    if roll < gauntlet_cap:
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [btn("⚔️ Enter 3-Wave Gauntlet", callback_data="exp:gauntlet", style="danger")],
             [btn("⛵ Sail Past", callback_data="exp:dealer_leave")],
@@ -237,8 +239,8 @@ async def cmd_explore(message: Message):
             reply_markup=kb,
         )
 
-    # 4. TWO-CURRENT SEA FORK (3% — Rare tactical choice!)
-    if roll < dealer_chance + 0.13:
+    # 4. TWO-CURRENT SEA FORK (0.5% — Ultra-rare!)
+    if roll < fork_cap:
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [btn("🌊 Calm Channel", callback_data="exp:route:calm"), btn("⛈️ Storm Reef (Elites)", callback_data="exp:route:storm", style="danger")]
         ])
@@ -247,7 +249,7 @@ async def cmd_explore(message: Message):
             reply_markup=kb,
         )
 
-    # 5. WEIGHTED MONSTER HUNT (~82%)
+    # 5. WEIGHTED MONSTER HUNT (95%)
     mid, spawn_lv = roll_region_monster(region, p["level"], route="calm")
     await start_monster_encounter(message.bot, message.chat.id, p, mid, spawn_lv)
 
@@ -429,7 +431,7 @@ async def cb_battle_action(callback: CallbackQuery):
             return await callback.answer(res["error"], show_alert=True)
 
     if not b["finished"]:
-        await callback.answer()  # Instant ACK so Telegram stops spinning immediately!
+        await callback.answer()
         bg_save_session(f"pve:{uid}", b)
         return await smart_edit(callback, format_battle_hud(b), reply_markup=battle_keyboard(b))
 

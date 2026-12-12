@@ -21,6 +21,7 @@ except ImportError:
 import config
 from database import db
 from database.fsm_storage import PostgresFSMStorage
+from game.monsters import register_custom_mob
 from handlers.crews import router as crews_router
 from handlers.endgame import router as endgame_router
 from handlers.explore import router as explore_router
@@ -47,16 +48,14 @@ fsm_storage = PostgresFSMStorage()
 async def html_dashboard(request: web.Request):
     stats = await db.get_public_stats()
     bounty_rows = "".join(
-        f"<li><b>{html.escape(p['epithet'])} {html.escape(p['character_name'])}</b> "
-        f"({html.escape(p['faction'].title())}) — ฿ {p['bounty']:,}</li>"
+        f"<li><b>{html.escape(p['character_name'])}</b> ({html.escape(p['faction'].title())}) — ฿ {p['bounty']:,}</li>"
         for p in stats["top_bounties"]
     ) or "<li>No bounties posted yet.</li>"
 
     page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{config.BOT_NAME} — Live Grand Line Status</title>
   <style>
     body {{ font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 24px; }}
@@ -93,11 +92,14 @@ async def preload_hot_caches():
     async with db.pool.acquire() as conn:
         reg_rows = await conn.fetch("SELECT user_id FROM players WHERE character_name != 'Banned User'")
         fsm_rows = await conn.fetch("SELECT storage_key, state, data FROM fsm_states")
+        mob_rows = await conn.fetch("SELECT * FROM custom_mobs")
     REGISTERED_CACHE.update(r["user_id"] for r in reg_rows)
     for r in fsm_rows:
         data = json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"] or {})
         fsm_storage._mem[r["storage_key"]] = (r["state"], data)
-    logger.info(f"Preloaded {len(REGISTERED_CACHE)} users, {len(fsm_storage._mem)} FSM states, {len(db.MEDIA_RAM_CACHE)} media assets.")
+    for m in mob_rows:
+        register_custom_mob(dict(m))
+    logger.info(f"Preloaded {len(REGISTERED_CACHE)} users, {len(fsm_storage._mem)} FSM, {len(mob_rows)} custom mobs.")
 
 async def notify_startup_async(bot: Bot):
     if config.LOG_CHANNEL_ID:

@@ -116,6 +116,26 @@ CREATE TABLE IF NOT EXISTS crews (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS custom_mobs (
+    mob_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    region TEXT NOT NULL,
+    tier TEXT NOT NULL,
+    lv_min INT NOT NULL,
+    lv_max INT NOT NULL,
+    hp_base INT NOT NULL,
+    atk_base INT NOT NULL,
+    def_base INT NOT NULL,
+    spd_base INT DEFAULT 20,
+    exp INT NOT NULL,
+    b_min INT NOT NULL,
+    b_max INT NOT NULL,
+    weight INT DEFAULT 20,
+    flavor TEXT DEFAULT 'A dangerous foe appears across the waves!',
+    heavy_move TEXT DEFAULT 'Crushing Strike',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS hit_contracts (
     contract_id SERIAL PRIMARY KEY,
     hirer_id BIGINT NOT NULL,
@@ -202,10 +222,11 @@ MIGRATIONS = [
 ]
 
 SEED_SEATS = [
-    ("emperor_1", "emperor", "Emperor of the Beasts", "yonko_kaido"),
-    ("emperor_2", "emperor", "Red-Haired Emperor", "yonko_shanks"),
-    ("emperor_3", "emperor", "Totto Land Emperor", "yonko_bigmom"),
-    ("emperor_4", "emperor", "Darkness Emperor", "yonko_blackbeard"),
+    ("emperor_1", "emperor", "1st Emperor — Beasts", "yonko_kaido"),
+    ("emperor_2", "emperor", "2nd Emperor — Red-Haired", "yonko_shanks"),
+    ("emperor_3", "emperor", "3rd Emperor — Totto Land", "yonko_bigmom"),
+    ("emperor_4", "emperor", "4th Emperor — Darkness", "yonko_blackbeard"),
+    ("emperor_5", "emperor", "5th Emperor — Liberation", "yonko_fifth"),
 ]
 
 async def init_db():
@@ -224,7 +245,7 @@ async def init_db():
         for s_key, s_type, title, npc_id in SEED_SEATS:
             await conn.execute(
                 "INSERT INTO world_seats (seat_key, seat_type, title, npc_boss_id) "
-                "VALUES ($1, $2, $3, $4) ON CONFLICT (seat_key) DO NOTHING",
+                "VALUES ($1, $2, $3, $4) ON CONFLICT (seat_key) DO UPDATE SET title = $3",
                 s_key, s_type, title, npc_id,
             )
 
@@ -248,8 +269,7 @@ async def init_db():
                 config.SUDO_IDS.add(int(uid))
 
 async def save_session(session_key: str, payload: dict):
-    if not pool:
-        return
+    if not pool: return
     async with pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO sessions (session_key, payload, updated_at) VALUES ($1, $2::jsonb, NOW()) "
@@ -258,17 +278,14 @@ async def save_session(session_key: str, payload: dict):
         )
 
 async def load_session(session_key: str) -> dict | None:
-    if not pool:
-        return None
+    if not pool: return None
     async with pool.acquire() as conn:
         raw = await conn.fetchval("SELECT payload FROM sessions WHERE session_key = $1", session_key)
-    if not raw:
-        return None
+    if not raw: return None
     return json.loads(raw) if isinstance(raw, str) else dict(raw)
 
 async def delete_session(session_key: str):
-    if not pool:
-        return
+    if not pool: return
     async with pool.acquire() as conn:
         await conn.execute("DELETE FROM sessions WHERE session_key = $1", session_key)
 
@@ -279,8 +296,7 @@ async def get_db_ping_ms() -> float:
     return (time.perf_counter() - t0) * 1000.0
 
 async def keep_supabase_alive():
-    if not pool:
-        return
+    if not pool: return
     async with pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO world_state (key, value, updated_at) VALUES ('heartbeat', '{\"status\": \"alive\"}'::jsonb, NOW()) "
@@ -288,18 +304,13 @@ async def keep_supabase_alive():
         )
 
 async def get_public_stats() -> dict:
-    if not pool:
-        return {"players": 0, "crews": 0, "top_bounties": []}
+    if not pool: return {"players": 0, "crews": 0, "top_bounties": []}
     async with pool.acquire() as conn:
         players = await conn.fetchval("SELECT COUNT(*) FROM players WHERE is_banned = FALSE")
         crews = await conn.fetchval("SELECT COUNT(*) FROM crews")
-        top = await conn.fetch(
-            "SELECT character_name, epithet, faction, bounty FROM players "
-            "WHERE is_banned = FALSE ORDER BY bounty DESC LIMIT 5"
-        )
+        top = await conn.fetch("SELECT character_name, epithet, faction, bounty FROM players WHERE is_banned = FALSE ORDER BY bounty DESC LIMIT 5")
         return {"players": players or 0, "crews": crews or 0, "top_bounties": [dict(r) for r in top]}
 
 async def close_db():
     global pool
-    if pool:
-        await pool.close()
+    if pool: await pool.close()

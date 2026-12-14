@@ -9,6 +9,8 @@ from game.haki import (
     BLACK_BLADE_REQ_KILLS,
     HAKI_BRANCHES,
     HAKI_LORE_LOCKED,
+    format_active_haki_guide,
+    format_haki_realm_detail,
     get_haki_cost,
     get_req_level,
 )
@@ -17,48 +19,58 @@ from utils.ui_helpers import btn, smart_edit
 
 router = Router()
 
-def haki_menu_data(p: dict) -> tuple[str, InlineKeyboardMarkup | None]:
+def haki_guide_kb(is_unlocked: bool) -> InlineKeyboardMarkup:
+    rows = [
+        [btn("🛡️ Busoshoku", callback_data="haki:det:armament"), btn("👁️ Kenbunshoku", callback_data="haki:det:observation")],
+        [btn("👑 Haoshoku", callback_data="haki:det:conqueror"), btn("⚔️ Battle Moves", callback_data="haki:det:active")],
+    ]
+    if is_unlocked:
+        rows.append([btn("🔙 Back to Haki Temple", callback_data="haki:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+def haki_menu_data(p: dict) -> tuple[str, InlineKeyboardMarkup]:
     lv, race, refused = p["level"], p["race"], p["refused_fruit"]
 
     if lv < 60 and not (race == "skypiean" and lv >= 40):
-        return f"{HAKI_LORE_LOCKED}\n\n🔒 <b>Your Progress:</b> Lv.<code>{lv}/60</code>", None
+        return f"{HAKI_LORE_LOCKED}\n\n🔒 <b>Your Level:</b> <code>{lv}/60</code>", haki_guide_kb(False)
 
-    discount = "\n<blockquote>🔥 <i>Pure Haki Path: 25% Berry Discount &amp; 100% Conqueror's Guarantee!</i></blockquote>" if refused else ""
+    discount = "\n<blockquote>🔥 <i>Pure Haki Path: 25% Discount &amp; 100% Conqueror's Guarantee!</i></blockquote>" if refused else ""
     lines = [
-        f"⚡ <b>HAKI MASTERY — NEW WORLD REALM</b>",
-        f"💰 Pocket: <code>{p['berries']:,} ฿</code>  |  Lv. <code>{lv}</code>{discount}\n",
+        "⚡ <b>𝓗𝓪𝓴𝓲 𝓜𝓪𝓼𝓽𝓮𝓻𝔂 𝓣𝓮𝓶𝓹𝓵𝓮</b>",
+        "───────────────",
+        f"▸ Pocket: <code>{p['berries']:,} ฿</code>  |  Lv.<code>{lv}</code>{discount}\n",
     ]
     rows = []
     col_map = {"armament": "haki_armament", "observation": "haki_observation", "conqueror": "haki_conqueror"}
 
     for key, info in HAKI_BRANCHES.items():
         cur = p[col_map[key]]
-        lines.append(f"{info['emoji']} <b>{info['name']}</b> — Realm <code>{cur}/3</code>")
+        lines.append(f"╭─ {info['emoji']} <b>{info['name']}</b> (Realm <code>{cur}/3</code>)")
         if cur > 0:
-            lines.append(f"   ▸ {info['tiers'][cur]}")
+            lines.append(f"├ {info['tiers'][cur]}")
         if cur < 3:
             nxt = cur + 1
             req = get_req_level(key, nxt, race)
             cost = get_haki_cost(key, nxt, refused)
             if key == "conqueror" and nxt == 1:
                 odds = 100 if refused else min(100, 15 + (p.get("conq_pity", 0) * 15))
-                lines.append(f"   ▸ <i>Next ({nxt}):</i> Lv.{req}+ • <code>{cost:,} ฿</code> (Awaken Odds: <code>{odds}%</code>)")
+                lines.append(f"╰ <i>Unlock Realm 1 (Lv.{req}+):</i> <code>{cost:,} ฿</code> (Odds: <code>{odds}%</code>)")
                 rows.append([btn(f"👑 Conqueror Trial ({cost:,} ฿)", callback_data="haki:up:conqueror", style="danger")])
             else:
-                lines.append(f"   ▸ <i>Next ({nxt}):</i> Lv.{req}+ • <code>{cost:,} ฿</code>")
-                rows.append([btn(f"{info['emoji']} Train {key.title()} T{nxt}", callback_data=f"haki:up:{key}")])
+                lines.append(f"╰ <i>Next Realm {nxt} (Lv.{req}+):</i> <code>{cost:,} ฿</code>")
+                rows.append([btn(f"{info['emoji']} Train {key.title()} R{nxt}", callback_data=f"haki:up:{key}")])
+        else:
+            lines.append("╰ <i>MAX REALM MASTERED</i>")
         lines.append("")
 
     w = WEAPONS.get(p["weapon_id"], WEAPONS["rusty_cutlass"])
     if w.get("black_blade_eligible") and not p["is_black_blade"]:
         wk = p.get("weapon_kills", 0)
-        lines.append(
-            f"🖤 <b>KOKUTO (BLACK BLADE) FORGING — {w['name']}</b>\n"
-            f"   ▸ Needs Lv.{BLACK_BLADE_MIN_LV}+ • Armament T2+ • Kills: <code>{wk}/{BLACK_BLADE_REQ_KILLS}</code> • <code>{BLACK_BLADE_COST:,} ฿</code>"
-        )
+        lines.append(f"🖤 <b>Kokuto Forge ({w['name']}):</b> Lv.{BLACK_BLADE_MIN_LV}+ • Arm R2+ • Kills <code>{wk}/{BLACK_BLADE_REQ_KILLS}</code> • <code>{BLACK_BLADE_COST:,} ฿</code>")
         rows.append([btn("🖤 Forge Black Blade", callback_data="haki:blackblade")])
 
-    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+    rows.append([btn("📖 Detailed Ability Guide", callback_data="haki:det:active")])
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 @router.message(Command("haki"))
 async def cmd_haki(message: Message):
@@ -68,6 +80,24 @@ async def cmd_haki(message: Message):
         p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", message.from_user.id))
     text, kb = haki_menu_data(p)
     await message.answer(text, reply_markup=kb)
+
+@router.callback_query(F.data == "haki:menu")
+async def cb_haki_menu(callback: CallbackQuery):
+    async with db.pool.acquire() as conn:
+        p = dict(await conn.fetchrow("SELECT * FROM players WHERE user_id = $1", callback.from_user.id))
+    text, kb = haki_menu_data(p)
+    await smart_edit(callback, text, reply_markup=kb)
+    await callback.answer()
+
+@router.callback_query(F.data.startswith("haki:det:"))
+async def cb_haki_detail(callback: CallbackQuery):
+    topic = callback.data.split(":")[2]
+    async with db.pool.acquire() as conn:
+        p = await conn.fetchrow("SELECT level, race FROM players WHERE user_id = $1", callback.from_user.id)
+    unlocked = bool(p and (p["level"] >= 60 or (p["race"] == "skypiean" and p["level"] >= 40)))
+    text = format_active_haki_guide() if topic == "active" else format_haki_realm_detail(topic)
+    await smart_edit(callback, text, reply_markup=haki_guide_kb(unlocked))
+    await callback.answer()
 
 @router.callback_query(F.data.startswith("haki:up:"))
 async def cb_haki_up(callback: CallbackQuery):
@@ -124,9 +154,9 @@ async def cb_black_blade(callback: CallbackQuery):
         if not w.get("black_blade_eligible") or p["is_black_blade"]:
             return await callback.answer("Ineligible.", show_alert=True)
         if p["level"] < BLACK_BLADE_MIN_LV or p["haki_armament"] < 2:
-            return await callback.answer(f"🔒 Need Lv.{BLACK_BLADE_MIN_LV}+ & Armament T2+!", show_alert=True)
+            return await callback.answer(f"🔒 Need Lv.{BLACK_BLADE_MIN_LV}+ & Armament R2+!", show_alert=True)
         if p.get("weapon_kills", 0) < BLACK_BLADE_REQ_KILLS:
-            return await callback.answer(f"⚔️ Need {BLACK_BLADE_REQ_KILLS} kills with this blade! ({p.get('weapon_kills',0)}/500)", show_alert=True)
+            return await callback.answer(f"⚔️ Need {BLACK_BLADE_REQ_KILLS} kills! ({p.get('weapon_kills',0)}/500)", show_alert=True)
         if p["berries"] < BLACK_BLADE_COST:
             return await callback.answer(f"💰 Need {BLACK_BLADE_COST:,} ฿!", show_alert=True)
 

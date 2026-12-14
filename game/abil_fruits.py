@@ -1,5 +1,74 @@
 from game.fruits import DEVIL_FRUITS
 
+TAG_EXPLAIN = {
+    "lad_hypo_1": "+1 Hypothermia Stack (Chilled → Frostbitten → Deep-Frozen)",
+    "lad_hypo_2": "+2 Hypothermia Stacks",
+    "lad_scorch_1": "+1 Solar Scorch Stack (Singed → Scorched → Meltdown)",
+    "lad_scorch_2": "+2 Solar Scorch Stacks",
+    "lad_toxin_1": "+1 Hydra Neurotoxin Stack (ignores Armor!)",
+    "lad_toxin_2": "+2 Hydra Neurotoxin Stacks (ignores Armor!)",
+    "lad_volt_1": "+1 Voltage Overload Stack (2x vs Steel Swords)",
+    "lad_volt_2": "+2 Voltage Overload Stacks",
+    "lad_bleed_1": "+1 Hemorrhage Stack (Bleed bypasses Shields)",
+    "lad_bleed_2": "+2 Hemorrhage Stacks",
+    "instant_freeze_check": "If target has 1+ Hypothermia → Instant Stage 3 Deep-Frozen! Else Stage 2.",
+    "freeze_if_2": "Pushes Stage 2+ Hypothermia into Deep-Frozen",
+    "brittle_bleed": "+1 Hemorrhage & +35% Crit if target is Frostbitten/Deep-Frozen",
+    "shatter_hypo": "Detonates Deep-Frozen for +65% Brittle Shatter Crit + 2t Trauma",
+    "shatter_scorch": "Detonates Solar Meltdown for +55% Crit",
+    "shatter_volt": "Detonates Cardiac Arrest for +60% Crit",
+    "bypass_block": "Bypasses enemy Real Block stacks",
+    "bypass_armor": "Pierces 35%+ of Breakable Armor & Dragon Scales",
+    "blind_1": "Blinds target (-35% Accuracy, 2r)",
+    "dehydrate_2": "Dehydrates target (-50% Healing & Stamina Regen, 2r)",
+    "gravity_2": "Gravity Pin (0% Dodge & +25% Stamina Tax, 2r)",
+    "petrify_1": "Turns target to Stone (Skip 1t; next hit shatters for 1.65x)",
+    "silence_2": "Seals Devil Fruit abilities (2r)",
+    "silence_3": "Seals Devil Fruit abilities (3r)",
+    "terror_2": "Soul Terror (-30% Enemy ATK, 2r)",
+    "confusion_2": "Spatial Confusion (Scrambles controls, 2r)",
+    "trauma_2": "Internal Trauma (-30% Healing received, 2r)",
+    "stun_1": "Staggers/Stuns target (1r)",
+    "evade_25": "+25% Evasion (2r)",
+    "evade_30": "+30% Evasion (2r)",
+    "momentum_10": "+10% Stacking ATK Momentum",
+    "block_1": "Grants +1 Real Block",
+    "block_2": "Grants +2 Real Blocks",
+    "armor_10": "+10% Max HP Armor",
+    "armor_15": "+15% Max HP Armor",
+    "armor_20": "+20% Max HP Armor",
+    "armor_25": "+25% Max HP Armor",
+    "armor_30": "+30% Max HP Armor",
+    "host_reforge": "Rebuilds Hidden Biscuit Armor Host (28% Max HP)",
+    "heal_10": "Restores 10% Max HP",
+    "heal_15": "Restores 15% Max HP",
+    "heal_20": "Restores 20% Max HP",
+    "heal_25": "Restores 25% Max HP",
+    "regen_3": "Flame Regeneration (+8% HP/round, 3r)",
+    "thorns_20": "Reflects 20% melee damage back",
+    "thorns_25": "Reflects 25% melee damage back",
+    "summon_unit": "Summons Living Field Entity (own HP bar!)",
+    "shave_15": "Permanently shaves 15% of DMG dealt off enemy Max HP Cap",
+    "shave_20": "Permanently shaves 20% of DMG dealt off enemy Max HP Cap",
+    "shave_25": "Permanently shaves 25% of DMG dealt off enemy Max HP Cap",
+    "shave_30": "Permanently shaves 30% of DMG dealt off enemy Max HP Cap",
+    "drain_sta_15": "Drains 15 Enemy Stamina",
+    "drain_sta_20": "Drains 20 Enemy Stamina",
+    "drain_sta_25": "Drains 25 Enemy Stamina",
+    "drain_sta_30": "Drains 30 Enemy Stamina",
+    "weaken_25": "Cuts Enemy ATK by 25% (2r)",
+    "strip_block": "Strips active Real Blocks",
+    "destroy_summons": "Vaporizes active enemy Summons",
+    "melt_armor": "Melts Wax/Ice Armor 2x faster",
+    "paralyze_guard": "Shocks & disrupts enemy Guard stance",
+    "scramble_ui": "Scrambles enemy PvP buttons inside ROOM",
+    "toon_bounce": "Bounces 40% of enemy bursts back",
+    "death_mark": "Plants delayed Pain Mark detonation",
+    "negative_hollow": "Replaces enemy PvP buttons with Despair",
+    "soul_pocus": "Forces Life-or-Treat choice on enemy screen",
+    "parasite_lock": "Replaces enemy Strike with Self-Hit & locks Flee",
+}
+
 def _mv(name, sta, cd, mult, post, tier=1, *, tags=None, desc="", hits=1, domain=None, channel=False, limit=99):
     return {
         "name": name, "stamina": sta, "cd": cd, "mult": mult, "posture": post,
@@ -9,10 +78,8 @@ def _mv(name, sta, cd, mult, post, tier=1, *, tags=None, desc="", hits=1, domain
 
 def _kit(m1, m2, m3, m4, m5, *, passives=None, summon=None, hijack=None, restrict=None, combo=""):
     return {
-        "moves": [m1, m2, m3, m4, m5],
-        "passives": passives or [],
-        "summon": summon,
-        "ui_hijack": hijack,
+        "moves": [m1, m2, m3, m4, m5], "passives": passives or [],
+        "summon": summon, "ui_hijack": hijack,
         "restrict": restrict or "Armament Haki pierces Logia; Seastone/Darkness seals active abilities.",
         "combo": combo,
     }
@@ -44,7 +111,7 @@ FRUIT_ABILITIES = {
         _mv("Cross Fire (Jujika)", 44, 3, 1.65, 42, 2, tags=["lad_scorch_1", "shatter_scorch"], desc="Focused cross-flame piercing 30% DEF."),
         _mv("Hiken — Fire Fist", 52, 3, 1.90, 55, 3, tags=["lad_scorch_2", "bypass_block"], desc="Roaring flame fist shattering standard Blocks +2 Scorch!"),
         _mv("Dai Enkai: Entei", 78, 5, 2.55, 85, 4, tags=["lad_scorch_2"], channel=True, domain="inferno", limit=2, desc="1-Turn Channel → Miniature sun sets 3r Inferno & hits for 2.55x!"),
-        passives=["Logia Flame Body: 10⚡ Reform + Flame Flare (+1 Scorch).", "Thermal Supremacy: Automatically melts 1 Hypothermia stack/round."],
+        passives=["Logia Flame Body: 10⚡ Reform + Flame Flare (+1 Scorch).", "Thermal Supremacy: Melts 1 Hypothermia stack/round."],
         combo="Fire Pillar → Hiken (+2 Scorch) → Channel Entei!",
     ),
     "magu_magu": _kit(
@@ -72,6 +139,7 @@ FRUIT_ABILITIES = {
         _mv("K-ROOM: Puncture Wille", 78, 5, 2.70, 95, 4, tags=["bypass_armor", "bypass_block", "shave_30"], channel=True, limit=2, desc="1-Turn Channel → Deep awakening blade (30% Max HP Shave!)."),
         passives=["Surgical Precision: +20% Armor Penetration.", "Spatial Scramble: Confuses enemy targeting."],
         hijack="shambles_scramble",
+        combo="Deploy ROOM → Shambles (Evade) → Mes (Heart Lock) → Puncture Wille!",
     ),
     "bisu_bisu": _kit(
         _mv("Hard Biscuit Bash", 16, 0, 1.05, 24, 1, tags=["armor_10"], desc="Hard-baked shield slam (+10% Armor)."),
@@ -182,6 +250,52 @@ _EXTRA_DEFS = {
 for _fk, _vals in _EXTRA_DEFS.items():
     n1, t1, d1, n2, t2, d2, n3, t3, d3, n4, t4, d4, n5, t5, d5, pas, hj, sm = _vals
     FRUIT_ABILITIES[_fk] = _std(n1, t1, d1, n2, t2, d2, n3, t3, d3, n4, t4, d4, n5, t5, d5, pas, hijack=hj, summon=sm)
+
+def format_fruit_moves_detail(fruit_id: str, current_tier: int = 1) -> str:
+    f = DEVIL_FRUITS[fruit_id]
+    ab = FRUIT_ABILITIES[fruit_id]
+    nums = ["①", "②", "③", "④", "⑤"]
+    blocks = [f"📖 <b>{f['name'].upper()} — 𝓕𝓾𝓵𝓵 5-𝓜𝓸𝓿𝓮 𝓑𝓻𝓮𝓪𝓴𝓭𝓸𝔀𝓷</b>", "───────────────"]
+
+    for idx, mv in enumerate(ab["moves"]):
+        lock = "✅ Unlocked" if current_tier >= mv["tier_req"] else f"🔒 Unlocks Tier {mv['tier_req']}"
+        hits_s = f" • Hits: <code>{mv['hits']}x</code>" if mv["hits"] > 1 else ""
+        ch_s = " • ⏳ <b>1-Turn Channel</b>" if mv["channel"] else ""
+        dom_s = f" • 🌐 <b>Domain: {mv['domain'].title()} (3r)</b>" if mv.get("domain") else ""
+        lim_s = f" • Limit: <code>{mv['limit']}/match</code>" if mv["limit"] < 10 else ""
+        mult_s = f"<code>{mv['mult']}x ATK</code>" if mv["mult"] > 0 else "<i>Utility / Buff</i>"
+
+        mech_lines = [f"   • {TAG_EXPLAIN[t]}" for t in mv["tags"] if t in TAG_EXPLAIN]
+        mech_txt = ("\n" + "\n".join(mech_lines)) if mech_lines else ""
+
+        blocks.append(
+            f"{nums[idx]} <b>{mv['name']}</b> [{lock}]\n"
+            f"   ▸ Cost: <code>{mv['stamina']}⚡</code> | CD: <code>{mv['cd']}t</code> | DMG: {mult_s} | Posture: <code>{mv['posture']}</code>{hits_s}{ch_s}{dom_s}{lim_s}\n"
+            f"   <i>{mv['desc']}</i>{mech_txt}"
+        )
+    return "\n\n".join(blocks)
+
+def format_fruit_counters_detail(fruit_id: str) -> str:
+    f = DEVIL_FRUITS[fruit_id]
+    ab = FRUIT_ABILITIES[fruit_id]
+    pas_lines = "\n".join(f"• {p}" for p in ab["passives"]) or f"• {f['passive']}"
+    extras = []
+    if ab["summon"]:
+        s = ab["summon"]
+        extras.append(f"• <b>Field Summon:</b> {s['name']} (<code>{int(s['hp_pct']*100)}% HP</code>) — <i>{s['perk']}</i>")
+    if ab["ui_hijack"]:
+        extras.append(f"• <b>PvP Control Hijack:</b> <code>{ab['ui_hijack'].replace('_',' ').upper()}</code>")
+    if ab.get("combo"):
+        extras.append(f"• <b>Signature Combo:</b> <i>{ab['combo']}</i>")
+    extra_txt = ("\n\n╭─ <b>Special Systems</b>\n" + "\n".join(extras)) if extras else ""
+
+    return (
+        f"⚖️ <b>{f['name'].upper()} — 𝓟𝓪𝓼𝓼𝓲𝓿𝓮𝓼 &amp; 𝓒𝓸𝓾𝓷𝓽𝓮𝓻𝓼</b>\n"
+        f"───────────────\n"
+        f"╭─ <b>Innate Passives</b>\n{pas_lines}"
+        f"{extra_txt}\n\n"
+        f"<blockquote><b>Counters &amp; Limitations:</b>\n{ab['restrict']}</blockquote>"
+    )
 
 def format_fruit_ledger(fruit_id: str, current_tier: int = 1) -> str:
     f = DEVIL_FRUITS[fruit_id]

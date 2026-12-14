@@ -5,348 +5,134 @@ REGIONS = {
         "name": "🌊 East Blue", "min_lv": 1, "max_lv": 25,
         "banner_key": "region_east_blue", "gate_boss": "gate_smoker",
         "next_region": "paradise", "next_req_lv": 25,
-        "sectors": ["foosha_reef", "shells_pier", "baratie_waters", "arlong_cove", "loguetown_bay"],
+        "sectors": ["foosha_reef", "shells_pier", "orange_ruins", "syrup_cliff", "baratie_waters", "arlong_cove", "loguetown_bay"],
     },
     "paradise": {
-        "name": "🧭 Grand Line: Paradise", "min_lv": 26, "max_lv": 59,
+        "name": "🧭 Paradise: Alabasta & Sky", "min_lv": 26, "max_lv": 44,
+        "banner_key": "region_paradise", "gate_boss": "gate_enel",
+        "next_region": "paradise_2", "next_req_lv": 44,
+        "sectors": ["reverse_twin", "whiskey_rocks", "drum_peaks", "alabasta_coast", "skypiea_sea"],
+        "secret_sectors": ["little_garden", "jaya_mock"],
+    },
+    "paradise_2": {
+        "name": "⚓ Paradise: Water 7 & Sabaody", "min_lv": 45, "max_lv": 59,
         "banner_key": "region_paradise", "gate_boss": "gate_sentomaru",
         "next_region": "new_world", "next_req_lv": 59,
-        "sectors": ["whiskey_rocks", "alabasta_coast", "skypiea_sea", "water7_canal", "sabaody_mangrove"],
+        "sectors": ["long_ring", "water7_canal", "enies_tower", "thriller_mist", "sabaody_mangrove"],
     },
     "new_world": {
-        "name": "🔥 The New World", "min_lv": 60, "max_lv": 999,
+        "name": "🔱 New World: Yonko Seas", "min_lv": 60, "max_lv": 95,
+        "banner_key": "region_new_world", "gate_boss": "gate_doffy",
+        "next_region": "new_world_2", "next_req_lv": 95,
+        "sectors": ["fishman_depth", "punk_hazard", "dressrosa_straits", "totto_waters"],
+        "secret_sectors": ["zou_eleph"],
+    },
+    "new_world_2": {
+        "name": "🏯 New World: Wano & Egghead", "min_lv": 96, "max_lv": 130,
         "banner_key": "region_new_world", "gate_boss": "gate_admiral_patrol",
-        "next_region": None, "next_req_lv": 110,
-        "sectors": ["vast_ocean", "dressrosa_straits", "totto_waters", "wano_waterfall", "egghead_perimeter"],
+        "next_region": "final_sea", "next_req_lv": 130,
+        "sectors": ["wano_waterfall", "onigashima_skull", "egghead_perimeter", "elbaf_shores"],
+    },
+    "final_sea": {
+        "name": "🗝️ Final Sea: Laugh Tale", "min_lv": 131, "max_lv": 999,
+        "banner_key": "region_new_world", "gate_boss": "gate_gorosei",
+        "next_region": None, "next_req_lv": 160,
+        "sectors": ["lodestar_end", "abyss_trench", "laugh_tale"],
     },
 }
 
+def _m(name, reg, key, tier, lmin, lmax, wt, hp, atk, df, spd, exp, bmin, bmax, bty, flv, hmv, drops, *, logia=False, phases=1, gate=False, yonko=False):
+    return {
+        "name": name, "region": reg, "asset_key": key, "tier": tier,
+        "lv_min": lmin, "lv_max": lmax, "weight": wt,
+        "hp_base": hp, "atk_base": atk, "def_base": df, "spd_base": spd, "posture": max(60, hp // 4),
+        "exp": exp, "berries": (bmin, bmax), "bounty_gain": bty,
+        "flavor": flv, "heavy_move": hmv, "is_logia": logia,
+        "phases": phases, "is_gate": gate, "is_yonko": yonko, "drops": drops,
+    }
+
 MONSTERS = {
-    # === REGION 1: EAST BLUE (9) ===
-    "mob_sea_monkey": {
-        "name": "Wild Sea Monkey", "region": "east_blue", "asset_key": "mob_sea_monkey",
-        "tier": "Common Beast", "lv_min": 1, "lv_max": 5, "weight": 55,
-        "hp_base": 95, "atk_base": 14, "def_base": 6, "spd_base": 14, "posture": 40,
-        "exp": 18, "berries": (12, 26), "bounty_gain": 0,
-        "flavor": "Waves crash softly around the reef... something agile leaps from the rocks!",
-        "heavy_move": "Feral Leap Bite", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("sea_meat", "🍖 Sea-King Meat", 0.18), ("sea_biscuit", "🍪 Sea Biscuit", 0.10)],
-    },
-    "mob_alvida_pirate": {
-        "name": "Alvida Iron-Club Pirate", "region": "east_blue", "asset_key": "mob_alvida_pirate",
-        "tier": "Common", "lv_min": 3, "lv_max": 8, "weight": 50,
-        "hp_base": 145, "atk_base": 19, "def_base": 10, "spd_base": 12, "posture": 55,
-        "exp": 28, "berries": (18, 36), "bounty_gain": 80,
-        "flavor": "A rowdy deckhand swings an iron club across the merchant pier.",
-        "heavy_move": "Crushing Club Slam", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("whetstone", "🪨 Whetstone", 0.08), ("sea_meat", "🍖 Sea-King Meat", 0.15)],
-    },
-    "mob_morgan_guard": {
-        "name": "Morgan's Marine Guard", "region": "east_blue", "asset_key": "mob_morgan_guard",
-        "tier": "Common", "lv_min": 6, "lv_max": 11, "weight": 45,
-        "hp_base": 190, "atk_base": 23, "def_base": 14, "spd_base": 14, "posture": 65,
-        "exp": 40, "berries": (24, 48), "bounty_gain": 180,
-        "flavor": "Corrupt Shells Town patrols march forward with bayonets drawn.",
-        "heavy_move": "Bayonet Volley", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("ship_snare", "🪢 Shipwright Snare", 0.08), ("sea_meat", "🍖 Sea-King Meat", 0.15)],
-    },
-    "mob_buggy_juggler": {
-        "name": "Buggy Acrobatic Juggler", "region": "east_blue", "asset_key": "mob_buggy_juggler",
-        "tier": "Uncommon", "lv_min": 9, "lv_max": 14, "weight": 28,
-        "hp_base": 240, "atk_base": 29, "def_base": 14, "spd_base": 20, "posture": 70,
-        "exp": 56, "berries": (34, 62), "bounty_gain": 350,
-        "flavor": "Carnival laughter echoes down the alley as knives spin through the air!",
-        "heavy_move": "Muggy Ball Toss", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("super_cola", "🥤 Super Cola", 0.12), ("whetstone", "🪨 Whetstone", 0.10)],
-    },
-    "mob_kuro_assassin": {
-        "name": "Black Cat Assassin", "region": "east_blue", "asset_key": "mob_kuro_assassin",
-        "tier": "Uncommon", "lv_min": 12, "lv_max": 17, "weight": 25,
-        "hp_base": 275, "atk_base": 36, "def_base": 16, "spd_base": 28, "posture": 75,
-        "exp": 74, "berries": (42, 72), "bounty_gain": 600,
-        "flavor": "Footsteps vanish in the fog—cat-claws glint from the dark!",
-        "heavy_move": "Silent Shakushi Slash", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("wapometal", "🛡️ Wapometal Ingot", 0.03), ("spiced_meat", "🍖 Spiced Sea-Meat", 0.06)],
-    },
-    "mob_krieg_shielder": {
-        "name": "Krieg Iron Shielder", "region": "east_blue", "asset_key": "mob_krieg_shielder",
-        "tier": "Elite", "lv_min": 15, "lv_max": 20, "weight": 14,
-        "hp_base": 400, "atk_base": 38, "def_base": 34, "spd_base": 14, "posture": 115,
-        "exp": 95, "berries": (52, 85), "bounty_gain": 900,
-        "flavor": "Heavy Wootz-steel plates slam down onto the Baratie deck!",
-        "heavy_move": "MH5 Spike Charge", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("whetstone", "🪨 Whetstone", 0.18), ("wapometal", "🛡️ Wapometal Ingot", 0.04)],
-    },
-    "mob_arlong_officer": {
-        "name": "Arlong Saw-Shark Officer", "region": "east_blue", "asset_key": "mob_arlong_officer",
-        "tier": "Elite", "lv_min": 18, "lv_max": 23, "weight": 12,
-        "hp_base": 470, "atk_base": 48, "def_base": 26, "spd_base": 24, "posture": 120,
-        "exp": 118, "berries": (60, 98), "bounty_gain": 1500,
-        "flavor": "The sea turns crimson as a Fish-Man Officer charges out of the surf!",
-        "heavy_move": "Shark On Darts", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("trawler_net", "🕸️ Iron Trawler Net", 0.06), ("tamahagane", "🔥 Wano Tamahagane", 0.03)],
-    },
-    "mob_sea_king_pup": {
-        "name": "Rogue Sea King Pup", "region": "east_blue", "asset_key": "mob_sea_king_pup",
-        "tier": "Rare Beast", "lv_min": 21, "lv_max": 25, "weight": 6,
-        "hp_base": 580, "atk_base": 54, "def_base": 28, "spd_base": 24, "posture": 135,
-        "exp": 145, "berries": (75, 115), "bounty_gain": 0,
-        "flavor": "A colossal shadow rises beneath your hull—jaws snapping open!",
-        "heavy_move": "Tidal Tail Crush", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("seastone_ore", "💠 Kairoseki Ore", 0.04), ("tone_lure", "🐚 Skypiea Tone Lure", 0.05)],
-    },
-    "gate_smoker": {
-        "name": "Captain Smoker — White Chase", "region": "east_blue", "asset_key": "gate_smoker",
-        "tier": "Gatekeeper Boss", "lv_min": 25, "lv_max": 25, "weight": 0,
-        "hp_base": 1550, "atk_base": 70, "def_base": 36, "spd_base": 32, "posture": 180,
-        "exp": 1200, "berries": (850, 1400), "bounty_gain": 12000,
-        "flavor": "Thick white smoke blankets Loguetown Square. A Seastone Jitte hums in the mist!",
-        "heavy_move": "White Blow — Seastone Thrust", "is_logia": True, "phases": 2, "is_gate": True, "is_yonko": False,
-        "drops": [("seastone_jitte", "🔱 Seastone Jitte", 0.18), ("seastone_ore", "💠 Kairoseki Ore", 0.45)],
-    },
+    # === EAST BLUE (14 Mobs — Broad Lv.1-25 pool so you never get stuck on 3 mobs!) ===
+    "mob_sea_monkey": _m("Wild Sea Monkey", "east_blue", "mob_sea_monkey", "Common Beast", 1, 8, 45, 360, 22, 8, 16, 20, 12, 26, 0, "A screeching reef monkey leaps from the surf!", "Feral Leap Bite", [("sea_meat", "🍖 Sea-King Meat", 0.20), ("sea_biscuit", "🍪 Sea Biscuit", 0.12)]),
+    "mob_higuma_bandit": _m("Higuma Mountain Bandit", "east_blue", "mob_alvida_pirate", "Common", 1, 9, 42, 410, 26, 10, 14, 24, 15, 30, 50, "A cocky mountain outlaw flashes a stolen sword!", "Smoke-Bomb Slash", [("sea_meat", "🍖 Sea-King Meat", 0.18), ("ship_snare", "🪢 Shipwright Snare", 0.08)]),
+    "mob_alvida_pirate": _m("Alvida Iron-Club Pirate", "east_blue", "mob_alvida_pirate", "Common", 1, 10, 40, 480, 30, 12, 13, 30, 18, 36, 90, "A heavy spiked iron club slams onto the deck!", "Crushing Club Slam", [("whetstone", "🪨 Whetstone", 0.09), ("sea_meat", "🍖 Sea-King Meat", 0.15)]),
+    "mob_morgan_guard": _m("Morgan's Marine Guard", "east_blue", "mob_morgan_guard", "Common", 2, 12, 38, 560, 34, 15, 16, 40, 24, 48, 180, "Corrupt Shells Town patrols march forward with bayonets!", "Bayonet Volley", [("ship_snare", "🪢 Shipwright Snare", 0.10), ("sea_meat", "🍖 Sea-King Meat", 0.15)]),
+    "mob_cabaji_acrobat": _m("Cabaji Acrobatic Blade", "east_blue", "mob_buggy_juggler", "Uncommon", 4, 14, 30, 620, 40, 14, 24, 52, 30, 56, 280, "A unicycle pirate charges with flaming breath & steel!", "Spinning Top Slash", [("super_cola", "🥤 Super Cola", 0.12), ("whetstone", "🪨 Whetstone", 0.10)]),
+    "mob_buggy_juggler": _m("Buggy Carnival Gunner", "east_blue", "mob_buggy_juggler", "Uncommon", 5, 15, 28, 690, 44, 16, 22, 60, 34, 62, 350, "Carnival laughter echoes as Muggy Balls fly!", "Muggy Ball Toss", [("super_cola", "🥤 Super Cola", 0.14), ("whetstone", "🪨 Whetstone", 0.10)]),
+    "mob_mohji_richie": _m("Mohji & Lion Richie", "east_blue", "mob_sea_monkey", "Uncommon", 7, 17, 24, 820, 48, 18, 21, 72, 38, 68, 450, "A giant mane-toothed lion roars behind its tamer!", "Richie Claw Maul", [("spiced_meat", "🍖 Spiced Sea-Meat", 0.10), ("sea_meat", "🍖 Sea-King Meat", 0.22)]),
+    "mob_kuro_assassin": _m("Black Cat Assassin", "east_blue", "mob_kuro_assassin", "Uncommon", 8, 18, 25, 780, 54, 18, 32, 82, 42, 74, 600, "Footsteps vanish—ten razor cat-claws glint in the fog!", "Silent Shakushi Slash", [("wapometal", "🛡️ Wapometal Ingot", 0.04), ("spiced_meat", "🍖 Spiced Sea-Meat", 0.08)]),
+    "mob_gin_demon": _m("Gin — Man-Demon Tonfa", "east_blue", "mob_krieg_shielder", "Elite", 11, 21, 18, 1050, 62, 24, 28, 105, 50, 86, 850, "Steel ball-tipped tonfas spin at lethal speed across Baratie!", "Demon Tonfa Barrage", [("whetstone", "🪨 Whetstone", 0.18), ("wapometal", "🛡️ Wapometal Ingot", 0.05)]),
+    "mob_krieg_shielder": _m("Krieg Iron Shielder", "east_blue", "mob_krieg_shielder", "Elite", 12, 22, 16, 1280, 56, 38, 15, 115, 52, 88, 950, "Heavy Wootz-steel plates slam down onto the hull!", "MH5 Spike Charge", [("whetstone", "🪨 Whetstone", 0.20), ("wapometal", "🛡️ Wapometal Ingot", 0.06)]),
+    "mob_chew_sniper": _m("Chew — Water Bullet", "east_blue", "mob_arlong_officer", "Elite", 14, 24, 15, 1180, 68, 22, 26, 125, 58, 95, 1200, "A Kiss-Fishman draws ocean water and fires lethal bullets!", "Hyappatsu Mizudeppo", [("trawler_net", "🕸️ Iron Trawler Net", 0.08), ("tamahagane", "🔥 Wano Tamahagane", 0.04)]),
+    "mob_arlong_officer": _m("Arlong Saw-Shark Officer", "east_blue", "mob_arlong_officer", "Elite", 15, 25, 14, 1450, 74, 28, 26, 145, 65, 108, 1600, "The sea turns crimson as a Fish-Man Officer charges out!", "Shark On Darts", [("trawler_net", "🕸️ Iron Trawler Net", 0.08), ("tamahagane", "🔥 Wano Tamahagane", 0.05)]),
+    "mob_sea_king_pup": _m("Rogue Sea King Pup", "east_blue", "mob_sea_king_pup", "Rare Beast", 18, 25, 8, 1800, 82, 32, 26, 180, 80, 125, 0, "A colossal shadow rises beneath your hull—jaws snapping!", "Tidal Tail Crush", [("seastone_ore", "💠 Kairoseki Ore", 0.06), ("tone_lure", "🐚 Skypiea Tone Lure", 0.07)]),
+    "gate_smoker": _m("Captain Smoker — White Chase", "east_blue", "gate_smoker", "Gatekeeper Boss", 25, 25, 0, 5200, 110, 42, 36, 1400, 900, 1500, 12000, "Thick white smoke blankets Loguetown Square!", "White Blow — Seastone Thrust", [("seastone_jitte", "🔱 Seastone Jitte", 0.20), ("seastone_ore", "💠 Kairoseki Ore", 0.50)], logia=True, phases=2, gate=True),
 
-    # === REGION 2: PARADISE (9) ===
-    "mob_whiskey_hunter": {
-        "name": "Whiskey Peak Bounty Hunter", "region": "paradise", "asset_key": "mob_whiskey_hunter",
-        "tier": "Common", "lv_min": 26, "lv_max": 31, "weight": 50,
-        "hp_base": 700, "atk_base": 65, "def_base": 32, "spd_base": 30, "posture": 140,
-        "exp": 165, "berries": (105, 165), "bounty_gain": 1800,
-        "flavor": "Their friendly banquet smile vanishes as blades slip out from behind cacti.",
-        "heavy_move": "Ambush Crossfire", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("whetstone", "🪨 Whetstone", 0.22), ("spiced_meat", "🍖 Spiced Sea-Meat", 0.09)],
-    },
-    "mob_lapahn": {
-        "name": "Drum Island Lapahn", "region": "paradise", "asset_key": "mob_lapahn",
-        "tier": "Uncommon", "lv_min": 30, "lv_max": 35, "weight": 30,
-        "hp_base": 850, "atk_base": 76, "def_base": 38, "spd_base": 34, "posture": 160,
-        "exp": 215, "berries": (130, 200), "bounty_gain": 0,
-        "flavor": "Snow trembles down the mountain peak as a pack alpha charges straight at you!",
-        "heavy_move": "Avalanche Dropkick", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("sea_meat", "🍖 Sea-King Meat", 0.30), ("trawler_net", "🕸️ Iron Trawler Net", 0.08)],
-    },
-    "mob_sandora_lizard": {
-        "name": "Sandora Giant Lizard", "region": "paradise", "asset_key": "mob_sandora_lizard",
-        "tier": "Uncommon", "lv_min": 34, "lv_max": 39, "weight": 26,
-        "hp_base": 990, "atk_base": 86, "def_base": 44, "spd_base": 36, "posture": 175,
-        "exp": 265, "berries": (160, 240), "bounty_gain": 0,
-        "flavor": "The Alabasta dunes erupt—giant scales shimmer through blinding heat.",
-        "heavy_move": "Dune Crusher Jaw", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("tamahagane", "🔥 Wano Tamahagane", 0.06), ("whetstone", "🪨 Whetstone", 0.25)],
-    },
-    "mob_baroque_agent": {
-        "name": "Baroque Works Officer", "region": "paradise", "asset_key": "mob_baroque_agent",
-        "tier": "Elite", "lv_min": 38, "lv_max": 43, "weight": 15,
-        "hp_base": 1180, "atk_base": 100, "def_base": 50, "spd_base": 42, "posture": 200,
-        "exp": 325, "berries": (195, 290), "bounty_gain": 3500,
-        "flavor": "A numbered Frontier Assassin steps forward, concealing lethal tricks.",
-        "heavy_move": "Crimson Spiral Slash", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("wapometal", "🛡️ Wapometal Ingot", 0.08), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_sky_guard": {
-        "name": "Skypiea Holy Dial Guard", "region": "paradise", "asset_key": "mob_sky_guard",
-        "tier": "Elite", "lv_min": 42, "lv_max": 47, "weight": 14,
-        "hp_base": 1380, "atk_base": 114, "def_base": 55, "spd_base": 48, "posture": 210,
-        "exp": 385, "berries": (225, 330), "bounty_gain": 4500,
-        "flavor": "Winged warriors glide above Upper Yard with Impact Dials strapped to their palms!",
-        "heavy_move": "Impact Dial Burst", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("impact_dial", "🐚 Impact Dial", 0.14), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_cp9_assassin": {
-        "name": "CP9 Rokushiki Agent", "region": "paradise", "asset_key": "mob_cp9_assassin",
-        "tier": "Rare", "lv_min": 46, "lv_max": 51, "weight": 8,
-        "hp_base": 1640, "atk_base": 135, "def_base": 66, "spd_base": 58, "posture": 240,
-        "exp": 450, "berries": (260, 380), "bounty_gain": 7500,
-        "flavor": "A masked figure vanishes with Soru—Tempest Kick shockwaves slice stone!",
-        "heavy_move": "Rokuogan Shockwave", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("seastone_ore", "💠 Kairoseki Ore", 0.08), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_general_zombie": {
-        "name": "Thriller Bark General Zombie", "region": "paradise", "asset_key": "mob_general_zombie",
-        "tier": "Rare", "lv_min": 50, "lv_max": 55, "weight": 8,
-        "hp_base": 1950, "atk_base": 146, "def_base": 78, "spd_base": 46, "posture": 270,
-        "exp": 510, "berries": (290, 420), "bounty_gain": 6000,
-        "flavor": "Ancient samurai armor clanks through the cursed mist of Florian Triangle.",
-        "heavy_move": "Cursed Shadow Cleave", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("tone_lure", "🐚 Skypiea Tone Lure", 0.09), ("whetstone", "🪨 Whetstone", 0.30)],
-    },
-    "mob_pacifista": {
-        "name": "Pacifista PX-4 Cyborg", "region": "paradise", "asset_key": "mob_pacifista",
-        "tier": "Danger Elite", "lv_min": 54, "lv_max": 58, "weight": 5,
-        "hp_base": 2400, "atk_base": 168, "def_base": 95, "spd_base": 52, "posture": 310,
-        "exp": 580, "berries": (340, 480), "bounty_gain": 12000,
-        "flavor": "TARGET LOCKED. A yellow laser charges inside its iron palm!",
-        "heavy_move": "Pika-Laser Beam", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("wapometal", "🛡️ Wapometal Ingot", 0.14), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "gate_sentomaru": {
-        "name": "Sentomaru — World's Tightest Guard", "region": "paradise", "asset_key": "gate_sentomaru",
-        "tier": "Gatekeeper Boss", "lv_min": 59, "lv_max": 59, "weight": 0,
-        "hp_base": 4600, "atk_base": 198, "def_base": 120, "spd_base": 60, "posture": 420,
-        "exp": 4500, "berries": (3200, 5200), "bounty_gain": 45000,
-        "flavor": "A colossal battle-axe blocks Sabaody Pier. 'My guard is absolute!'",
-        "heavy_move": "Ashigara Dokkoi", "is_logia": False, "phases": 2, "is_gate": True, "is_yonko": False,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.12), ("fruit_shard_roll", "✨ 5% Mythical Shard", 0.05)],
-    },
+    # === PARADISE I: ALABASTA & SKY (Lv. 26-44) ===
+    "mob_whiskey_hunter": _m("Whiskey Peak Bounty Hunter", "paradise", "mob_whiskey_hunter", "Common", 26, 33, 45, 2300, 98, 36, 32, 210, 110, 175, 2000, "Smiles vanish as hidden blades slip out behind cacti.", "Ambush Crossfire", [("whetstone", "🪨 Whetstone", 0.22), ("spiced_meat", "🍖 Spiced Sea-Meat", 0.10)]),
+    "mob_lapahn": _m("Drum Island Lapahn", "paradise", "mob_lapahn", "Uncommon", 28, 36, 34, 2700, 115, 42, 36, 260, 135, 210, 0, "Snow trembles as a giant muscular pack alpha charges!", "Avalanche Dropkick", [("sea_meat", "🍖 Sea-King Meat", 0.30), ("trawler_net", "🕸️ Iron Trawler Net", 0.09)]),
+    "mob_sandora_lizard": _m("Sandora Giant Lizard", "paradise", "mob_sandora_lizard", "Uncommon", 31, 40, 28, 3200, 128, 48, 38, 310, 165, 250, 0, "Alabasta dunes erupt—massive scales shimmer in heat!", "Dune Crusher Jaw", [("tamahagane", "🔥 Wano Tamahagane", 0.07), ("whetstone", "🪨 Whetstone", 0.25)]),
+    "mob_baroque_agent": _m("Baroque Works Officer", "paradise", "mob_baroque_agent", "Elite", 34, 43, 18, 3800, 148, 55, 44, 375, 195, 295, 3800, "A numbered Frontier Assassin steps through sandstorms.", "Crimson Spiral Slash", [("wapometal", "🛡️ Wapometal Ingot", 0.09), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "mob_sky_guard": _m("Skypiea Holy Dial Guard", "paradise", "mob_sky_guard", "Elite", 37, 44, 15, 4400, 165, 60, 50, 440, 225, 340, 4800, "Winged priests glide down with Impact Dials strapped!", "Impact Dial Burst", [("impact_dial", "🐚 Impact Dial", 0.16), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "gate_enel": _m("God Enel — 200M Volt Ark", "paradise", "mob_sky_guard", "Gatekeeper Boss", 44, 44, 0, 9500, 210, 68, 66, 3200, 2000, 3200, 30000, "Drums thunder across Upper Yard—lightning scorches the clouds!", "El Thor Judgment", [("tone_lure", "🐚 Skypiea Tone Lure", 0.80), ("fruit_shard_roll", "✨ 3% Mythical Shard", 0.03)], logia=True, phases=2, gate=True),
 
-    # === REGION 3: NEW WORLD (9) ===
-    "mob_abyssal_seaking": {
-        "name": "Abyssal Sea King", "region": "new_world", "asset_key": "mob_abyssal_seaking",
-        "tier": "Danger Beast", "lv_min": 60, "lv_max": 66, "weight": 45,
-        "hp_base": 3000, "atk_base": 212, "def_base": 105, "spd_base": 62, "posture": 350,
-        "exp": 720, "berries": (460, 680), "bounty_gain": 0,
-        "flavor": "Ten thousand meters beneath the Red Line, glowing eyes pierce the abyss!",
-        "heavy_move": "Abyssal Maelstrom", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("seastone_bolas", "⛓️ Kairoseki Bolas", 0.06), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_frost_centaur": {
-        "name": "Punk Hazard Frost Centaur", "region": "new_world", "asset_key": "mob_frost_centaur",
-        "tier": "Uncommon", "lv_min": 66, "lv_max": 72, "weight": 32,
-        "hp_base": 3350, "atk_base": 238, "def_base": 115, "spd_base": 68, "posture": 360,
-        "exp": 860, "berries": (540, 790), "bounty_gain": 12000,
-        "flavor": "Blizzard winds howl across frozen steel labs as armed centaurs gallop in!",
-        "heavy_move": "Cryo Halberd Charge", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("sea_meat", "🍖 Sea-King Meat", 0.35), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_fighting_fish": {
-        "name": "Dressrosa Fighting Fish", "region": "new_world", "asset_key": "mob_fighting_fish",
-        "tier": "Elite", "lv_min": 72, "lv_max": 78, "weight": 22,
-        "hp_base": 3900, "atk_base": 268, "def_base": 125, "spd_base": 74, "posture": 390,
-        "exp": 1050, "berries": (640, 920), "bounty_gain": 0,
-        "flavor": "Iron horns slice Green Bit waters—a colossal Bull-Fish rams your ship!",
-        "heavy_move": "Colosseum Horn Ram", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("tamahagane", "🔥 Wano Tamahagane", 0.12), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_chess_soldier": {
-        "name": "Totto Land Chess Knight", "region": "new_world", "asset_key": "mob_chess_soldier",
-        "tier": "Elite", "lv_min": 78, "lv_max": 84, "weight": 18,
-        "hp_base": 4500, "atk_base": 298, "def_base": 145, "spd_base": 76, "posture": 420,
-        "exp": 1250, "berries": (760, 1080), "bounty_gain": 20000,
-        "flavor": "Animated biscuit-steel Homies march across Whole Cake shores!",
-        "heavy_move": "Soul-Infused Halberd", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("seastone_ore", "💠 Kairoseki Ore", 0.12), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_beast_gifter": {
-        "name": "Beast Pirates Headliner", "region": "new_world", "asset_key": "mob_beast_gifter",
-        "tier": "Rare", "lv_min": 84, "lv_max": 90, "weight": 12,
-        "hp_base": 5200, "atk_base": 335, "def_base": 160, "spd_base": 82, "posture": 460,
-        "exp": 1480, "berries": (890, 1250), "bounty_gain": 32000,
-        "flavor": "SMILE-mutated horns and Busoshoku gauntlets block the Onigashima gate!",
-        "heavy_move": "Beast Fang Smash", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.008), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_wano_number": {
-        "name": "Onigashima Ancient Number", "region": "new_world", "asset_key": "mob_wano_number",
-        "tier": "Danger Elite", "lv_min": 90, "lv_max": 96, "weight": 8,
-        "hp_base": 6300, "atk_base": 375, "def_base": 185, "spd_base": 70, "posture": 540,
-        "exp": 1750, "berries": (1020, 1450), "bounty_gain": 45000,
-        "flavor": "The mountain shakes—an ancient 60-meter giant swings a spiked kanabo!",
-        "heavy_move": "Titan Kanabo Swing", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.012), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_cp0_agent": {
-        "name": "CP0 Masked Enforcer", "region": "new_world", "asset_key": "mob_cp0_agent",
-        "tier": "Master", "lv_min": 96, "lv_max": 102, "weight": 6,
-        "hp_base": 7000, "atk_base": 420, "def_base": 195, "spd_base": 105, "posture": 560,
-        "exp": 2050, "berries": (1180, 1620), "bounty_gain": 65000,
-        "flavor": "White robes drift silently—the World Government's deadliest shadow strikes!",
-        "heavy_move": "Max Shigan — Piercing Point", "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.02), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "mob_seraphim": {
-        "name": "Egghead Seraphim Unit", "region": "new_world", "asset_key": "mob_seraphim",
-        "tier": "Mythic Mini-Boss", "lv_min": 102, "lv_max": 115, "weight": 4,
-        "hp_base": 8300, "atk_base": 465, "def_base": 240, "spd_base": 110, "posture": 640,
-        "exp": 2400, "berries": (1350, 1850), "bounty_gain": 90000,
-        "flavor": "Black wings ignite with Lunarian fire—green blood surges through steel!",
-        "heavy_move": "Lunarian Flame Laser", "is_logia": False, "phases": 2, "is_gate": False, "is_yonko": False,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.03), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)],
-    },
-    "gate_admiral_patrol": {
-        "name": "Navy Admiral Strike Force", "region": "new_world", "asset_key": "gate_admiral_patrol",
-        "tier": "Endgame Gate Boss", "lv_min": 110, "lv_max": 120, "weight": 0,
-        "hp_base": 15000, "atk_base": 545, "def_base": 280, "spd_base": 120, "posture": 850,
-        "exp": 8500, "berries": (6500, 11000), "bounty_gain": 250000,
-        "flavor": "Absolute Justice descends—golden light and magma tear the sky apart!",
-        "heavy_move": "Meteor Volcano Barrage", "is_logia": True, "phases": 2, "is_gate": True, "is_yonko": False,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.20), ("fruit_shard_roll", "✨ 10% Mythical Shard", 0.10)],
-    },
+    # === PARADISE II: WATER 7 & SABAODY (Lv. 45-59) ===
+    "mob_cp9_assassin": _m("CP9 Rokushiki Agent", "paradise_2", "mob_cp9_assassin", "Rare", 45, 53, 35, 5200, 195, 72, 62, 510, 270, 400, 8000, "A masked figure vanishes with Soru—Tempest Kicks slice stone!", "Rokuogan Shockwave", [("seastone_ore", "💠 Kairoseki Ore", 0.09), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "mob_general_zombie": _m("Thriller Bark General Zombie", "paradise_2", "mob_general_zombie", "Rare", 48, 56, 30, 6100, 210, 84, 48, 580, 300, 440, 6500, "Ancient samurai armor clanks through Florian Triangle mist.", "Cursed Shadow Cleave", [("tone_lure", "🐚 Skypiea Tone Lure", 0.10), ("whetstone", "🪨 Whetstone", 0.30)]),
+    "mob_pacifista": _m("Pacifista PX-4 Cyborg", "paradise_2", "mob_pacifista", "Danger Elite", 52, 58, 18, 7400, 240, 102, 54, 680, 350, 500, 14000, "TARGET LOCKED. A yellow laser charges inside its iron palm!", "Pika-Laser Beam", [("wapometal", "🛡️ Wapometal Ingot", 0.15), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "gate_sentomaru": _m("Sentomaru — World's Tightest Guard", "paradise_2", "gate_sentomaru", "Gatekeeper Boss", 59, 59, 0, 14500, 290, 130, 64, 5200, 3500, 5500, 50000, "A colossal battle-axe blocks Sabaody Pier!", "Ashigara Dokkoi", [("awakening_core", "💎 Awakening Core", 0.15), ("fruit_shard_roll", "✨ 5% Mythical Shard", 0.05)], phases=2, gate=True),
+
+    # === NEW WORLD I: YONKO SEAS (Lv. 60-95) ===
+    "mob_abyssal_seaking": _m("Abyssal Sea King", "new_world", "mob_abyssal_seaking", "Danger Beast", 60, 72, 42, 9500, 305, 115, 66, 820, 460, 680, 0, "Ten thousand meters below, glowing eyes pierce the abyss!", "Abyssal Maelstrom", [("seastone_bolas", "⛓️ Kairoseki Bolas", 0.08), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "mob_frost_centaur": _m("Punk Hazard Frost Centaur", "new_world", "mob_frost_centaur", "Uncommon", 66, 78, 32, 11000, 340, 125, 72, 980, 540, 790, 12000, "Blizzard winds howl across frozen steel labs!", "Cryo Halberd Charge", [("sea_meat", "🍖 Sea-King Meat", 0.35), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "mob_fighting_fish": _m("Dressrosa Fighting Fish", "new_world", "mob_fighting_fish", "Elite", 72, 84, 24, 13000, 385, 135, 78, 1180, 640, 920, 0, "Iron horns slice Green Bit waters—a colossal Bull-Fish rams!", "Colosseum Horn Ram", [("tamahagane", "🔥 Wano Tamahagane", 0.14), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "mob_chess_soldier": _m("Totto Land Chess Knight", "new_world", "mob_chess_soldier", "Elite", 78, 92, 20, 15200, 430, 155, 80, 1420, 760, 1080, 22000, "Animated biscuit-steel Homies march across Whole Cake shores!", "Soul-Infused Halberd", [("seastone_ore", "💠 Kairoseki Ore", 0.14), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "gate_doffy": _m("Donquixote Doflamingo — Joker", "new_world", "mob_fighting_fish", "Gatekeeper Boss", 95, 95, 0, 32000, 560, 195, 105, 12000, 6000, 10000, 150000, "Fuffuffu! Razor threads tighten the Birdcage across Dressrosa!", "Sixteen Holy Bullets: God Thread", [("awakening_core", "💎 Awakening Core", 0.25), ("fruit_shard_roll", "✨ 8% Mythical Shard", 0.08)], phases=2, gate=True),
+
+    # === NEW WORLD II: WANO & EGGHEAD (Lv. 96-130) ===
+    "mob_beast_gifter": _m("Beast Pirates Headliner", "new_world_2", "mob_beast_gifter", "Rare", 96, 106, 35, 18500, 500, 180, 92, 1800, 920, 1300, 35000, "SMILE horns and Busoshoku gauntlets block Onigashima!", "Beast Fang Smash", [("awakening_core", "💎 Awakening Core", 0.012), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "mob_wano_number": _m("Onigashima Ancient Number", "new_world_2", "mob_wano_number", "Danger Elite", 102, 114, 24, 22500, 560, 210, 82, 2150, 1080, 1520, 48000, "A 60-meter horned giant swings a spiked kanabo!", "Titan Kanabo Swing", [("awakening_core", "💎 Awakening Core", 0.016), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "mob_cp0_agent": _m("CP0 Masked Enforcer", "new_world_2", "mob_cp0_agent", "Master", 108, 122, 16, 25000, 620, 220, 115, 2500, 1220, 1700, 68000, "White robes drift silently—the Govt's deadliest shadow strikes!", "Max Shigan — Piercing Point", [("awakening_core", "💎 Awakening Core", 0.025), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)]),
+    "mob_seraphim": _m("Egghead Seraphim Unit", "new_world_2", "mob_seraphim", "Mythic Mini-Boss", 115, 129, 10, 30000, 690, 260, 120, 3000, 1450, 2000, 95000, "Black wings ignite with Lunarian fire!", "Lunarian Flame Laser", [("awakening_core", "💎 Awakening Core", 0.04), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005)], phases=2),
+    "gate_admiral_patrol": _m("Navy Admiral Strike Force", "new_world_2", "gate_admiral_patrol", "Endgame Gate Boss", 130, 130, 0, 52000, 820, 300, 135, 22000, 12000, 18000, 350000, "Absolute Justice descends—golden light & magma tear the sky!", "Meteor Volcano Barrage", [("awakening_core", "💎 Awakening Core", 0.35), ("fruit_shard_roll", "✨ 12% Mythical Shard", 0.12)], logia=True, phases=2, gate=True),
+
+    # === FINAL SEA: LAUGH TALE (Lv. 131+ Infinite Scaling!) ===
+    "mob_abyss_warden": _m("Red Line Abyss Leviathan", "final_sea", "mob_abyssal_seaking", "Abyssal Beast", 131, 999, 40, 38000, 780, 270, 130, 3800, 1800, 2600, 120000, "An ancient leviathan guarding the final Road Poneglyph currents!", "Void Abyss Crush", [("awakening_core", "💎 Awakening Core", 0.05), ("fruit_shard_roll", "✨ 0.8% Mythical Shard", 0.008)]),
+    "gate_gorosei": _m("Elder Star — Awakened Yokai", "final_sea", "mob_seraphim", "World Apex Boss", 160, 999, 0, 75000, 1050, 340, 150, 45000, 25000, 40000, 800000, "Dark Conqueror lightning and eldritch regeneration shake the Red Line!", "Void Century Obliteration", [("awakening_core", "💎 Awakening Core", 0.60), ("fruit_shard_roll", "✨ 20% Mythical Shard", 0.20)], phases=2, gate=True),
 
     # === 5 LIVING EMPERORS OF THE SEA ===
-    "yonko_kaido": {
-        "name": "Kaido of the Beasts", "region": "new_world", "asset_key": "yonko_kaido",
-        "tier": "👑 EMPEROR OF THE SEA", "lv_min": 115, "lv_max": 125, "weight": 0,
-        "hp_base": 24000, "atk_base": 660, "def_base": 350, "spd_base": 125, "posture": 1100,
-        "exp": 28000, "berries": (25000, 45000), "bounty_gain": 1500000,
-        "flavor": "Worororo! Azure lightning coils above Onigashima's skull dome!",
-        "heavy_move": "Destroyer of Death: Thunder Bagua", "is_logia": False, "phases": 2, "is_gate": False, "is_yonko": True,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.50), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)],
-    },
-    "yonko_shanks": {
-        "name": "Red-Haired Shanks", "region": "new_world", "asset_key": "yonko_shanks",
-        "tier": "👑 EMPEROR OF THE SEA", "lv_min": 115, "lv_max": 125, "weight": 0,
-        "hp_base": 21000, "atk_base": 740, "def_base": 290, "spd_base": 155, "posture": 980,
-        "exp": 28000, "berries": (25000, 45000), "bounty_gain": 1500000,
-        "flavor": "Black Conqueror's lightning cracks the Red Force deck!",
-        "heavy_move": "Divine Departure (Kamusari)", "is_logia": False, "phases": 2, "is_gate": False, "is_yonko": True,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.50), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)],
-    },
-    "yonko_bigmom": {
-        "name": "Charlotte Linlin (Big Mom)", "region": "new_world", "asset_key": "yonko_bigmom",
-        "tier": "👑 EMPEROR OF THE SEA", "lv_min": 115, "lv_max": 125, "weight": 0,
-        "hp_base": 26000, "atk_base": 640, "def_base": 340, "spd_base": 110, "posture": 1050,
-        "exp": 28000, "berries": (25000, 45000), "bounty_gain": 1500000,
-        "flavor": "Ma-ma-ma-ma! Prometheus & Zeus blaze across Totto Land!",
-        "heavy_move": "Ikoku Sovereignty", "is_logia": False, "phases": 2, "is_gate": False, "is_yonko": True,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.50), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)],
-    },
-    "yonko_blackbeard": {
-        "name": "Marshall D. Teach (Blackbeard)", "region": "new_world", "asset_key": "yonko_blackbeard",
-        "tier": "👑 EMPEROR OF THE SEA", "lv_min": 115, "lv_max": 125, "weight": 0,
-        "hp_base": 23000, "atk_base": 700, "def_base": 280, "spd_base": 115, "posture": 1000,
-        "exp": 28000, "berries": (25000, 45000), "bounty_gain": 1500000,
-        "flavor": "Zehahahaha! Darkness swallows the deck as Tremor orbs crack the air!",
-        "heavy_move": "Black Vortex + Quake Crush", "is_logia": False, "phases": 2, "is_gate": False, "is_yonko": True,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.50), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)],
-    },
-    "yonko_fifth": {
-        "name": "Fifth Emperor of Liberation", "region": "new_world", "asset_key": "yonko_fifth",
-        "tier": "👑 EMPEROR OF THE SEA", "lv_min": 115, "lv_max": 125, "weight": 0,
-        "hp_base": 22500, "atk_base": 710, "def_base": 300, "spd_base": 145, "posture": 1020,
-        "exp": 28000, "berries": (25000, 45000), "bounty_gain": 1500000,
-        "flavor": "Drums of Liberation thunder across the horizon—white clouds swirl!",
-        "heavy_move": "Dawn Bajrang Stamp", "is_logia": False, "phases": 2, "is_gate": False, "is_yonko": True,
-        "drops": [("awakening_core", "💎 Awakening Core", 0.50), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)],
-    },
+    "yonko_kaido": _m("Kaido of the Beasts", "new_world_2", "yonko_kaido", "👑 EMPEROR OF THE SEA", 120, 135, 0, 62000, 920, 360, 135, 35000, 25000, 45000, 1500000, "Worororo! Azure lightning coils above Onigashima!", "Destroyer of Death: Thunder Bagua", [("awakening_core", "💎 Awakening Core", 0.50), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)], phases=2, yonko=True),
+    "yonko_shanks": _m("Red-Haired Shanks", "new_world", "yonko_shanks", "👑 EMPEROR OF THE SEA", 115, 135, 0, 56000, 990, 310, 165, 35000, 25000, 45000, 1500000, "Black Conqueror's lightning cracks the Red Force deck!", "Divine Departure (Kamusari)", [("awakening_core", "💎 Awakening Core", 0.50), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)], phases=2, yonko=True),
+    "yonko_bigmom": _m("Charlotte Linlin (Big Mom)", "new_world", "yonko_bigmom", "👑 EMPEROR OF THE SEA", 115, 135, 0, 66000, 880, 350, 115, 35000, 25000, 45000, 1500000, "Ma-ma-ma-ma! Prometheus & Zeus blaze across Totto Land!", "Ikoku Sovereignty", [("awakening_core", "💎 Awakening Core", 0.50), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)], phases=2, yonko=True),
+    "yonko_blackbeard": _m("Marshall D. Teach (Blackbeard)", "new_world_2", "yonko_blackbeard", "👑 EMPEROR OF THE SEA", 120, 135, 0, 59000, 950, 290, 120, 35000, 25000, 45000, 1500000, "Zehahahaha! Darkness & Tremors tear the sky!", "Black Vortex + Quake Crush", [("awakening_core", "💎 Awakening Core", 0.50), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)], phases=2, yonko=True),
+    "yonko_fifth": _m("Fifth Emperor of Liberation", "final_sea", "yonko_fifth", "👑 EMPEROR OF THE SEA", 130, 150, 0, 60000, 970, 320, 155, 42000, 30000, 50000, 1800000, "Drums of Liberation thunder across the horizon!", "Dawn Bajrang Stamp", [("awakening_core", "💎 Awakening Core", 0.60), ("fruit_shard_roll", "✨ 25% Mythical Shard", 0.25)], phases=2, yonko=True),
 }
 
 def register_custom_mob(row: dict):
-    """Loads a DB-stored custom mob (with any long display name) cleanly into MONSTERS."""
     mid = row["mob_id"]
-    MONSTERS[mid] = {
-        "name": row["name"], "region": row["region"], "asset_key": mid,
-        "tier": row["tier"], "lv_min": row["lv_min"], "lv_max": row["lv_max"],
-        "weight": row.get("weight", 25),
-        "hp_base": row["hp_base"], "atk_base": row["atk_base"], "def_base": row["def_base"],
-        "spd_base": row.get("spd_base", 20), "posture": max(40, row["hp_base"] // 4),
-        "exp": row["exp"], "berries": (row["b_min"], row["b_max"]), "bounty_gain": row["exp"] * 4,
-        "flavor": row.get("flavor") or f"{row['name']} emerges across the waves!",
-        "heavy_move": row.get("heavy_move") or "Crushing Strike",
-        "is_logia": False, "phases": 1, "is_gate": False, "is_yonko": False,
-        "drops": [("whetstone", "🪨 Whetstone", 0.15), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005 if row["region"] != "east_blue" else 0.0)],
-    }
+    MONSTERS[mid] = _m(
+        row["name"], row["region"], mid, row["tier"],
+        row["lv_min"], row["lv_max"], row.get("weight", 25),
+        row["hp_base"], row["atk_base"], row["def_base"], row.get("spd_base", 20),
+        row["exp"], row["b_min"], row["b_max"], row["exp"] * 4,
+        row.get("flavor") or f"{row['name']} emerges across the waves!",
+        row.get("heavy_move") or "Crushing Strike",
+        [("whetstone", "🪨 Whetstone", 0.15), ("fruit_shard_roll", "✨ 0.5% Mythical Shard", 0.005 if row["region"] != "east_blue" else 0.0)],
+    )
 
 def roll_region_monster(region_id: str, player_lv: int, route: str = "calm") -> tuple[str, int]:
-    if region_id == "new_world" and player_lv >= 95 and route == "storm" and random.random() < 0.04:
+    if region_id in ("new_world", "new_world_2", "final_sea") and player_lv >= 95 and route == "storm" and random.random() < 0.04:
         y_id = random.choice(["yonko_kaido", "yonko_shanks", "yonko_bigmom", "yonko_blackbeard", "yonko_fifth"])
-        return y_id, max(115, player_lv)
+        return y_id, max(120, player_lv)
 
     candidates = [
         (mid, m) for mid, m in MONSTERS.items()
         if m["region"] == region_id and not m["is_gate"] and not m["is_yonko"] and m.get("weight", 1) > 0
     ]
+    # Broad range so Lv. 1-10 players see rich variety (never stuck on 3 mobs!)
     fitting = [
         (mid, m) for mid, m in candidates
-        if m["lv_min"] - 4 <= player_lv <= m["lv_max"] + 8
+        if m["lv_min"] - 10 <= player_lv <= m["lv_max"] + 12
     ]
     pool = fitting if fitting else candidates
     weights = [
@@ -355,7 +141,7 @@ def roll_region_monster(region_id: str, player_lv: int, route: str = "calm") -> 
     ]
     mid, m = random.choices(pool, weights=weights, k=1)[0]
     offset = random.randint(0, 3) if route == "storm" else random.randint(-2, 2)
-    max_cap = max(m["lv_max"], player_lv + 3) if region_id == "new_world" and player_lv > 105 else m["lv_max"]
+    max_cap = max(m["lv_max"], player_lv + 4) if region_id == "final_sea" else m["lv_max"]
     spawn_lv = max(m["lv_min"], min(max_cap, player_lv + offset))
     return mid, spawn_lv
 
@@ -371,6 +157,7 @@ def build_monster_instance(monster_id: str, level: int) -> dict:
         "is_logia": m["is_logia"], "phases_left": m["phases"] - 1, "is_gate": m["is_gate"], "is_yonko": m["is_yonko"],
         "heavy_move": m["heavy_move"], "flavor": m["flavor"], "exp": int(m["exp"] * scale),
         "berries_range": m["berries"], "bounty_gain": m["bounty_gain"], "drops": m["drops"],
-        "burn_turns": 0, "bleed_turns": 0, "poison_stacks": 0, "weaken_turns": 0, "stun_turns": 0,
-        "intent": "normal",
+        "ladders": {}, "cc_immunity": {}, "dehydration_turns": 0, "blind_turns": 0,
+        "gravity_turns": 0, "petrify_turns": 0, "silence_turns": 0, "terror_turns": 0,
+        "confusion_turns": 0, "trauma_turns": 0, "weaken_turns": 0, "intent": "normal",
     }

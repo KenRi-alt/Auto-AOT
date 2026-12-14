@@ -31,7 +31,7 @@ from handlers.haki import router as haki_router
 from handlers.info import router as info_router
 from handlers.newspaper_quests import router as news_router
 from handlers.owner_sudo import router as sudo_router
-from handlers.poster import router as poster_router
+from handlers.poster import POSTER_CACHE, router as poster_router
 from handlers.shops_market import router as shops_router
 from handlers.social_economy import router as social_router
 from handlers.start import router as start_router
@@ -39,6 +39,7 @@ from handlers.story import router as story_router
 from handlers.travel_gate import router as travel_router
 from middlewares.ban_check import GlobalBanMiddleware
 from middlewares.registration import REGISTERED_CACHE, RegistrationMiddleware
+from utils.poster_gen import warm_poster_templates
 
 gc.set_threshold(2000, 20, 20)
 logging.basicConfig(level=logging.INFO)
@@ -71,10 +72,10 @@ async def html_dashboard(request: web.Request):
   <div class="card">
     <span class="badge">● ONLINE</span>
     <h1>🏴‍☠️ {config.BOT_NAME}</h1>
-    <p>Hardcore One Piece Telegram RPG — Devil Fruits, Haki, Fleets, Crews & High-Stakes Bounties.</p>
+    <p>Hardcore One Piece Telegram RPG — Devil Fruits, Haki, Fleets, Crews &amp; High-Stakes Bounties.</p>
     <div class="stats">
       <div class="box"><h2>{stats['players']}</h2><small>Active Voyagers</small></div>
-      <div class="box"><h2>{stats['crews']}</h2><small>Crews & Fleets</small></div>
+      <div class="box"><h2>{stats['crews']}</h2><small>Crews &amp; Fleets</small></div>
     </div>
     <h3>🔥 Top Bounties</h3>
     <ol>{bounty_rows}</ol>
@@ -88,18 +89,25 @@ async def keepalive_check(request: web.Request):
     await db.keep_supabase_alive()
     return web.Response(text="OK - Supabase & Render Alive")
 
-async def preload_hot_caches():
+async def preload_hot_caches(bot: Bot):
     async with db.pool.acquire() as conn:
         reg_rows = await conn.fetch("SELECT user_id FROM players WHERE character_name != 'Banned User'")
         fsm_rows = await conn.fetch("SELECT storage_key, state, data FROM fsm_states")
         mob_rows = await conn.fetch("SELECT * FROM custom_mobs")
+        poster_rows = await conn.fetch("SELECT session_key, payload FROM sessions WHERE session_key LIKE 'poster:%'")
+
     REGISTERED_CACHE.update(r["user_id"] for r in reg_rows)
     for r in fsm_rows:
         data = json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"] or {})
         fsm_storage._mem[r["storage_key"]] = (r["state"], data)
     for m in mob_rows:
         register_custom_mob(dict(m))
-    logger.info(f"Preloaded {len(REGISTERED_CACHE)} users, {len(fsm_storage._mem)} FSM, {len(mob_rows)} custom mobs.")
+    for pr in poster_rows:
+        uid = int(pr["session_key"].split(":")[1])
+        POSTER_CACHE[uid] = json.loads(pr["payload"]) if isinstance(pr["payload"], str) else dict(pr["payload"])
+
+    await warm_poster_templates(bot)
+    logger.info(f"Preloaded {len(REGISTERED_CACHE)} users, {len(POSTER_CACHE)} posters, {len(mob_rows)} custom mobs.")
 
 async def notify_startup_async(bot: Bot):
     if config.LOG_CHANNEL_ID:
@@ -110,7 +118,7 @@ async def notify_startup_async(bot: Bot):
 
 async def on_startup(bot: Bot):
     await db.init_db()
-    await preload_hot_caches()
+    await preload_hot_caches(bot)
     if config.WEBHOOK_URL.startswith("https://"):
         webhook_target = f"{config.WEBHOOK_URL}/webhook"
         await bot.set_webhook(url=webhook_target, secret_token=config.WEBHOOK_SECRET, drop_pending_updates=True)

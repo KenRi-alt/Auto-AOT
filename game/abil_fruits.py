@@ -1,367 +1,215 @@
 from game.fruits import DEVIL_FRUITS
 
-def _ab(s1_n, s1_e, s1_m, s1_p, s1_tags, s1_desc,
-        u_n, u_e, u_c, u_m, u_p, u_tags, u_desc,
-        *, mode_name=None, mode_turns=0, cd=3, limit=2,
-        sub1=None, sub2=None, summon=None, hijack=None, traits=None, restrict=None):
+def _mv(name, sta, cd, mult, post, tier=1, *, tags=None, desc="", hits=1, domain=None, channel=False, limit=99):
     return {
-        "sig_1": {"name": s1_n, "tier_req": 1, "energy": s1_e, "charges": 0, "mult": s1_m, "posture_dmg": s1_p, "tags": s1_tags, "summary": s1_desc},
-        "ult": {"name": u_n, "tier_req": 3, "energy": u_e, "charges": u_c, "mult": u_m, "posture_dmg": u_p, "tags": u_tags, "summary": u_desc, "cooldown": cd, "limit": limit},
-        "mode": {"name": mode_name, "turns": mode_turns, "sub_1": sub1, "sub_2": sub2} if mode_name else None,
-        "summon": summon,       # {"name": str, "hp_pct": float, "perk": str}
-        "ui_hijack": hijack,
-        "traits": traits or [], # Crisp numbered (i), (ii), (iii) mechanics shown in /info!
-        "restrictions": restrict or "Sealed by Kairoseki (Seastone) contact or Yami-Yami Darkness.",
+        "name": name, "stamina": sta, "cd": cd, "mult": mult, "posture": post,
+        "tier_req": tier, "tags": tags or [], "desc": desc, "hits": hits,
+        "domain": domain, "channel": channel, "limit": limit,
     }
 
+def _kit(m1, m2, m3, m4, m5, *, passives=None, summon=None, hijack=None, restrict=None, combo=""):
+    return {
+        "moves": [m1, m2, m3, m4, m5],
+        "passives": passives or [],
+        "summon": summon,
+        "ui_hijack": hijack,
+        "restrict": restrict or "Armament Haki pierces Logia; Seastone/Darkness seals active abilities.",
+        "combo": combo,
+    }
+
+def _std(n1, t1, d1, n2, t2, d2, n3, t3, d3, n4, t4, d4, n5, t5, d5, pas, *, hijack=None, summon=None, dom=None, ch=False, combo=""):
+    return _kit(
+        _mv(n1, 14, 0, 1.05, 18, 1, tags=t1, desc=d1),
+        _mv(n2, 28, 2, 1.40, 28, 1, tags=t2, desc=d2, summon=summon),
+        _mv(n3, 38, 3, 1.55, 36, 2, tags=t3, desc=d3),
+        _mv(n4, 46, 3, 1.80, 48, 3, tags=t4, desc=d4),
+        _mv(n5, 68, 5, 2.25, 75, 4, tags=t5, desc=d5, domain=dom, channel=ch, limit=2),
+        passives=pas, hijack=hijack, summon=summon, combo=combo,
+    )
+
 FRUIT_ABILITIES = {
-    "bara_bara": _ab(
-        "Bara Bara Cannon", 40, 1.55, 18, ["bypass_block"],
-        "Launches detached fist past enemy front Blocks.",
-        "World Sever Festival", 105, 3, 2.75, 45, ["evade_30", "armor_shred"],
-        "Splits body into a whirling storm (+30% Dodge 2t & shreds 20% Armor).",
-        traits=["Immune to non-Haki Blade strikes; -30% Slash DMG even vs Armament.", "Detached limbs strike past standard front Blocks."],
-    ),
-    "sube_sube": _ab(
-        "Frictionless Tackle", 35, 1.45, 15, ["evade_30"],
-        "High-speed slide granting +30% Dodge for 2 rounds.",
-        "Zero-Grip Mirage", 95, 3, 2.40, 32, ["evade_30", "disrupt_25"],
-        "Removes floor friction—25% chance to disrupt enemy's next move.",
-        traits=["+18% Evasion; 35% chance Haki-less hits slide off completely."],
-    ),
-    "kilo_kilo": _ab(
-        "10,000 Kilo Guillotine", 50, 1.75, 45, ["bypass_armor"],
-        "Crushing drop bypassing 35% Armor & breaking Posture.",
-        "Gravity Meteor Press", 115, 3, 2.95, 80, ["bypass_block", "bypass_armor"],
-        "Drops at max mass—shattering enemy Blocks and Armor.",
-        traits=["+25% Posture & Armor Break scaling."],
-    ),
-    "bane_bane": _ab(
-        "Spring Hopper", 40, 1.55, 22, ["momentum_10"],
-        "Ricochets across walls (+10% stacking ATK).",
-        "Sonic Spring Snipe", 105, 3, 2.85, 50, ["momentum_10", "disrupt_25"],
-        "Compresses legs to bullet velocity, disrupting target stance.",
-        traits=["+15% Base SPD & stacking +8% ATK per consecutive strike."],
-    ),
-    "awa_awa": _ab(
-        "Golden Hour Soap", 40, 1.40, 16, ["weaken_25"],
-        "Washes enemy ATK down by 25% for 2 rounds.",
-        "Bubble Prison Cleanse", 100, 3, 2.50, 35, ["weaken_25", "strip_block"],
-        "Encases target in soap—stripping active Blocks & buffs.",
-        traits=["Applies [Soaped] (-15% ATK/ACC, stacks 2x)."],
-    ),
-    "bomu_bomu": _ab(
-        "Nose Fancy Cannon", 45, 1.65, 28, ["burn_50", "bypass_armor"],
-        "Explosive shot piercing 25% Armor + Burn.",
-        "Breeze Breath Detonation", 115, 3, 2.95, 52, ["burn_50", "bypass_armor"],
-        "Full-body blast scorching the arena for 3 rounds.",
-        traits=["Immune to Explosion & Burn recoil; +15% Armor Penetration."],
-    ),
-    "doru_doru": _ab(
-        "Candle Champion Fist", 45, 1.55, 26, ["armor_20"],
-        "Strikes with steel wax & builds +20% Max HP Armor.",
-        "Candelabra Bastion", 105, 3, 2.55, 42, ["armor_30", "block_1"],
-        "Raises a steel-wax fortress (30% Armor + 1 Real Block).",
-        traits=["Begins battle with 15% Wax Armor.", "Weakness: Fire & Magma shatter Wax Armor 2x faster!"],
-    ),
-    "ori_ori": _ab(
-        "Awase Baori Shackles", 45, 1.50, 25, ["disrupt_25"],
-        "Sweeps iron rings (25% Move Disruption + Bind).",
-        "Iron Cage Execution", 110, 3, 2.65, 50, ["freeze_1"],
-        "Drops an iron cage around target, locking them down 1 round.",
-        traits=["20% chance per hit to shackle target & lock Flee."],
-    ),
-    "guru_guru": _ab(
-        "Propeller Cyclone", 40, 1.55, 22, ["evade_30"],
-        "High-RPM slash rising out of melee range (+30% Dodge).",
-        "Tempest Rotor Dive", 105, 3, 2.75, 44, ["bypass_armor"],
-        "Supersonic dive bomb piercing 25% Armor.",
-        traits=["+12% Crit Rate & aerial lift dodge."],
-    ),
-    "supa_supa": _ab(
-        "Atomic Spar", 45, 1.70, 32, ["bleed"],
-        "Steel blade slash inflicting 4% HP Bleed.",
-        "Spiral Hollow Shredder", 115, 3, 3.00, 58, ["bleed", "bypass_armor"],
-        "Spinning buzzsaw lunge shredding Armor.",
-        traits=["+15% DEF & reflects 15% melee DMG back on contact."],
-    ),
-    "mane_mane": _ab(
-        "Mocking Mimic", 40, 1.55, 20, ["weaken_25"],
-        "Copies enemy form (-25% Enemy ATK).",
-        "Twin-Face Mirage", 100, 3, 2.60, 38, ["scramble_ui"],
-        "Morphs into enemy's twin, scrambling PvP controls!",
-        hijack="shambles_scramble",
-        traits=["Mirrors +10% of enemy's ATK into basic Strikes."],
-    ),
-    "bari_bari": _ab(
-        "Barrier Crash", 45, 1.60, 36, ["block_1"],
-        "Slams crystal barrier forward & grants +1 Real Block.",
-        "Bari Bari Pistol Dome", 115, 3, 2.80, 55, ["block_2", "armor_20"],
-        "Conjures dome (+2 Real Blocks + 20% Barrier Armor).",
-        traits=["Starts battle with 1 Real Block & 18% Barrier Armor.", "Bypassed only by Ryuo or Cataclysm Shockwaves."],
-    ),
-
     # ==========================================
-    # PARADISE & LOGIA / TACTICAL KITS
+    # ADMIRAL / EMPEROR / SIGNATURE 5-MOVE KITS
     # ==========================================
-    "horo_horo": _ab(
-        "Negative Hollow", 65, 1.65, 25, ["negative_hollow"],
-        "Astral ghosts replace enemy PvP buttons with Despair!",
-        "Toku Horo Detonation", 140, 4, 3.45, 55, ["negative_hollow", "disrupt_35"],
-        "Exploding ghost shockwave draining Energy & disrupting actions.",
-        mode_name="Astral Projection", mode_turns=3,
-        sub1={"name": "Mini-Hollow Swarm", "energy": 45, "mult": 1.85, "tags": ["negative_hollow"]},
-        sub2={"name": "Morale Drain", "energy": 35, "mult": 1.40, "tags": ["weaken_25"]},
-        hijack="negative_hollow",
-        traits=["(i) Negative Hollow forces self-drain buttons onto low-WILL foes.", "(ii) Astral form grants +20% Dodge while active."],
+    "hie_hie": _kit(
+        _mv("Ice Saber", 16, 0, 1.08, 20, 1, tags=["lad_hypo_1", "brittle_bleed"], desc="1.08x cryo slash +1 Hypothermia; +35% Crit & Frost-Bleed vs Stage 2+."),
+        _mv("Ice Block: Partisan", 32, 2, 1.44, 34, 1, hits=3, tags=["lad_hypo_1", "shatter_hypo"], desc="3-spear volley; +1 Hypothermia & Shatters Deep-Frozen foes (+40% Pen)."),
+        _mv("Ice Time", 44, 3, 0.90, 30, 2, tags=["instant_freeze_check", "drain_sta_20"], desc="Direct touch: if target has 1+ Hypothermia → Instant Stage 3 Deep-Frozen! Else Stage 2."),
+        _mv("Ice Block: Pheasant Beak", 52, 3, 1.85, 52, 3, tags=["lad_hypo_1", "blind_1", "clash_steam"], desc="1.85x glacial blast +1 Hypothermia + Blinding Blizzard (-35% ACC)."),
+        _mv("Ice Age — Permafrost", 75, 5, 1.65, 70, 4, tags=["freeze_if_2"], domain="permafrost", limit=2, desc="1.65x arena AoE + 3r Absolute Permafrost (-25% your Stamina cost, +1 Hypothermia/r to foe!)."),
+        passives=["Logia Cryo-Body: 10⚡ Reform vs non-Haki + Counter-Mist (+1 Hypothermia).", "Permafrost Aura: -10% Enemy Stamina Regen & passive Frost tick."],
+        restrict="Fire/Magma melts 1 Hypothermia/r (1.3x DMG). Haki Flare (35⚡ + 3% HP) shatters Deep-Frozen early.",
+        combo="Ice Age (Domain) → Ice Time (Instant Deep-Freeze) → Partisan / Pheasant Beak (Brittle Shatter +65% Crit!).",
     ),
-    "suna_suna": _ab(
-        "Desert Spada", 70, 1.95, 35, ["bleed", "max_hp_15"],
-        "Razor sand blade permanently shaving 15% of DMG dealt off enemy Max HP!",
-        "Ground Death — Drought", 155, 4, 3.90, 68, ["max_hp_20", "bypass_armor"],
-        "Mummifies the arena—shattering Armor & permanently cutting Max HP.",
-        mode_name="Sandstorm Vortex", mode_turns=3,
-        sub1={"name": "Barchan Crescent", "energy": 55, "mult": 2.10, "tags": ["max_hp_15"]},
-        sub2={"name": "Sables Tornado", "energy": 70, "mult": 2.45, "tags": ["evade_30"]},
-        traits=["(i) Logia: 80% Dodge vs non-Haki.", "(ii) Dehydration permanently trims enemy Max HP ceiling.", "(iii) Weakness: Water/Fish-Man hits solidify Sand for 2 turns!"],
+    "mera_mera": _kit(
+        _mv("Fire Gun (Higan)", 16, 0, 1.05, 16, 1, hits=2, tags=["lad_scorch_1"], desc="Twin fingertip flame shots +1 Solar Scorch."),
+        _mv("Fire Pillar (Hibashira)", 32, 2, 1.42, 30, 1, tags=["lad_scorch_1", "melt_armor"], desc="Defensive & offensive flame vortex—melts Wax/Ice Armor 2x."),
+        _mv("Cross Fire (Jujika)", 44, 3, 1.65, 42, 2, tags=["lad_scorch_1", "shatter_scorch"], desc="Focused cross-flame piercing 30% DEF."),
+        _mv("Hiken — Fire Fist", 52, 3, 1.90, 55, 3, tags=["lad_scorch_2", "bypass_block"], desc="Roaring flame fist shattering standard Blocks +2 Scorch!"),
+        _mv("Dai Enkai: Entei", 78, 5, 2.55, 85, 4, tags=["lad_scorch_2", "destroy_summons"], channel=True, domain="inferno", limit=2, desc="1-Turn Channel → Miniature sun vaporizes Summons, sets 3r Inferno & hits for 2.55x!"),
+        passives=["Logia Flame Body: 10⚡ Reform + Flame Flare (+1 Scorch).", "Thermal Supremacy: Automatically melts 1 Hypothermia stack/round."],
+        combo="Fire Pillar → Hiken (+2 Scorch) → Channel Entei (Vaporize Summons!).",
     ),
-    "moku_moku": _ab(
-        "White Out Snare", 60, 1.75, 35, ["disrupt_25"],
-        "Dense smoke tendrils choke & disrupt enemy next move (25%).",
-        "White Launcher Thrust", 145, 4, 3.60, 65, ["freeze_1"],
-        "Smoke-propelled strike pinning target for 1 round.",
-        traits=["(i) Logia: 80% Dodge vs non-Haki.", "(ii) Smoke cloud lowers enemy Accuracy by 15%."],
+    "magu_magu": _kit(
+        _mv("Magma Fang", 18, 0, 1.15, 22, 1, tags=["lad_scorch_1", "shave_15"], desc="Molten slash +1 Scorch & permanently shaves 15% DMG off Max HP Cap!"),
+        _mv("Eruption Shield", 34, 2, 1.30, 30, 1, tags=["thorns_25", "lad_scorch_1"], desc="Boiling magma cloak reflecting 25% melee hits back as burn."),
+        _mv("Dai Funka — Great Eruption", 48, 3, 1.95, 58, 2, tags=["lad_scorch_2", "melt_armor", "shave_20"], desc="Colossal molten fist melting Armor & shaving 20% Max HP Cap!"),
+        _mv("Meigo — Hell Hound", 56, 3, 2.10, 62, 3, tags=["bypass_block", "bypass_armor", "shave_25"], desc="Lethal magma thrust bypassing Blocks & scarring Max HP permanently!"),
+        _mv("Ryusei Kazan — Meteor Volcano", 82, 5, 2.65, 95, 4, tags=["lad_scorch_2", "bypass_block"], channel=True, domain="magma_field", limit=2, desc="1-Turn Channel → Rains magma meteors leaving a 3r molten sea!"),
+        passives=["Supreme Logia AP: +20% Base ATK & Immune to Burn.", "Permanent Cauterize: Cuts enemy Max HP ceiling on heavy hits."],
+        combo="Dai Funka → Meigo (Max HP Shave) → Ryusei Kazan.",
     ),
-    "doku_doku": _ab(
-        "Hydra — Venom Dragons", 75, 1.90, 35, ["poison_stack"],
-        "Applies stacking Hydra Venom (up to 3x) ignoring Armor & Blocks!",
-        "Venom Demon: Hell's Judgment", 170, 4, 4.10, 72, ["poison_stack", "bypass_armor"],
-        "Transforms into crimson toxin—melting shields & poisoning for 3x stacks.",
-        mode_name="Venom Demon", mode_turns=4, limit=1,
-        sub1={"name": "Chloro Cloud", "energy": 55, "mult": 2.05, "tags": ["weaken_25", "poison_stack"]},
-        sub2={"name": "Venom Road", "energy": 65, "mult": 2.40, "tags": ["bypass_armor", "poison_stack"]},
-        traits=["(i) Hydra Venom bypasses ALL Blocks and Armor.", "(ii) Demon Form lasts 4t (1 use/match); Cyborgs are immune to Poison."],
-    ),
-    "bisu_bisu": _ab(
-        "Infinite Clapping", 65, 1.50, 25, ["summon_unit", "armor_15"],
-        "Summons a Biscuit Soldier (own HP bar!) to absorb incoming attacks.",
-        "Biscuit Armor Reforge", 150, 4, 3.30, 65, ["host_reforge", "summon_unit"],
-        "Claps to rebuild a fresh 30% Biscuit Armor Host & summon reinforcement!",
-        mode_name="Biscuit Host", mode_turns=4, limit=2,
-        sub1={"name": "Pretzel Thrust", "energy": 55, "mult": 2.35, "tags": ["bypass_block"]},
-        sub2={"name": "Soldier Wall", "energy": 45, "mult": 0.0, "tags": ["summon_unit", "block_1"]},
-        summon={"name": "🍪 Biscuit Soldier", "hp_pct": 0.35, "perk": "Absorbs enemy hits before your Armor or HP drops."},
-        traits=[
-            "(i) Hidden Host: Enters battle inside Biscuit Armor (25% Max HP)—true HP stays protected until broken!",
-            "(ii) Summoned Biscuit Soldiers carry separate HP bars & tank enemy strikes.",
-            "(iii) Weakness: Water / Fish-Man hits deal 2x damage to Biscuit Armor!",
-        ],
-    ),
-    "ito_ito": _ab(
-        "Overheat Whip", 75, 2.00, 38, ["burn_50"],
-        "Compressed blazing thread whip (+Burn).",
-        "Birdcage & Parasite", 175, 4, 4.15, 78, ["parasite_lock", "summon_unit"],
-        "Summons Black Knight Clone, drops Birdcage (locks Flee) & hijacks enemy Strike!",
-        mode_name="Birdcage Domain", mode_turns=4, limit=1,
-        sub1={"name": "Black Knight Slash", "energy": 60, "mult": 2.15, "tags": ["summon_unit"]},
-        sub2={"name": "Self-Stitch Repair", "energy": 50, "mult": 0.0, "tags": ["heal_25"]},
-        summon={"name": "🧵 Black Knight", "hp_pct": 0.30, "perk": "Intercepts attacks before Doflamingo's real HP is touched."},
-        hijack="parasite_lock",
-        traits=[
-            "(i) Black Knight Clone fights with its own HP bar.",
-            "(ii) Parasite forces enemy Strike button into Self-Hit for 1 round.",
-            "(iii) Self-Stitch repairs 25% Max HP mid-fight.",
-        ],
-    ),
-    "kage_kage": _ab(
-        "Brick Bat Swarm", 65, 1.80, 30, ["summon_unit", "weaken_25"],
-        "Summons Doppelman Shadow & weakens enemy ATK.",
-        "Shadows Asgard", 160, 4, 3.85, 70, ["armor_25", "summon_unit"],
-        "Absorbs shadows for +25% Armor & empowers Doppelman.",
-        summon={"name": "👤 Doppelman", "hp_pct": 0.25, "perk": "Absorbs incoming damage before your real HP."},
-        traits=["(i) Living Shadow Summon tanks damage independently."],
-    ),
-    "nikyu_nikyu": _ab(
-        "Pad Cannon", 75, 2.05, 45, ["bypass_armor", "block_1"],
-        "Light-speed air paw bypassing 40% Armor + grants 1 Real Block.",
-        "Ursus Shock", 175, 4, 4.25, 88, ["bypass_block", "disrupt_35"],
-        "Compresses giant Paw bomb—35% Move Disruption & Block shatter.",
-        mode_name="Repel Stance", mode_turns=3,
-        sub1={"name": "Pain Extraction", "energy": 60, "mult": 1.90, "tags": ["heal_20"]},
-        sub2={"name": "Repel Deflect", "energy": 55, "mult": 2.30, "tags": ["block_1"]},
-        traits=["(i) Palm Pads grant Real Block stacks.", "(ii) Pain Bubble restores 20% HP while blasting the enemy."],
-    ),
-    "jiki_jiki": _ab(
-        "Punk Gibson", 75, 2.00, 48, ["armor_20"],
-        "Crushes target under magnetized scrap (+20% Scrap Armor).",
-        "Damned Punk — Railgun", 180, 4, 4.35, 85, ["bypass_armor", "disrupt_35"],
-        "Electromagnetic cannon piercing Armor & +25% DMG vs metallic weapons!",
-        mode_name="Punk Rotten Golem", mode_turns=3, limit=2,
-        sub1={"name": "Repel Disarm", "energy": 55, "mult": 1.95, "tags": ["weaken_25"]},
-        sub2={"name": "Assign: Magnet Pin", "energy": 65, "mult": 2.40, "tags": ["disrupt_35"]},
-        traits=["(i) +25% Bonus DMG vs Steel Sword wielders.", "(ii) Punk Rotten builds Breakable Scrap Armor."],
-    ),
-    "mochi_mochi": _ab(
-        "Power Mochi", 75, 2.05, 45, ["disrupt_25"],
-        "Haki-hardened mochi slam disrupting enemy rhythm.",
-        "Buzz Cut Mochi", 175, 4, 4.30, 82, ["evade_30", "bypass_block"],
-        "Spins through mochi terrain, shattering Blocks (+40% Morph Dodge w/ Obs T3).",
-        traits=["(i) Future Morph: +20% Dodge (+40% with Observation Haki T3!)."],
-    ),
-    "mera_mera": _ab(
-        "Hiken — Fire Fist", 75, 2.05, 35, ["burn_50"],
-        "Roaring fire pillar dealing 50% ATK Burn/round for 3t.",
-        "Dai Enkai: Entei", 165, 4, 4.15, 72, ["burn_100", "bypass_block"],
-        "Drops a miniature sun—100% ATK Burn/round & breaks Blocks!",
-        traits=["(i) Logia: 85% Dodge vs non-Haki.", "(ii) Magu-Magu out-heats Mera (-15% DMG vs Magma)."],
-    ),
-    "hie_hie": _ab(
-        "Ice Time", 80, 2.00, 42, ["freeze_1", "disrupt_25"],
-        "Flash-freezes enemy (Freeze 1t or 25% Disruption).",
-        "Ice Age — Absolute Zero", 180, 4, 4.30, 78, ["freeze_2", "armor_25"],
-        "Freezes the battlefield solid—+25% Ice Armor & multi-round Freeze!",
-        mode_name="Ice Age Domain", mode_turns=3,
-        sub1={"name": "Ice Partisan", "energy": 60, "mult": 2.25, "tags": ["bleed"]},
-        sub2={"name": "Pheasant Beak", "energy": 70, "mult": 2.60, "tags": ["freeze_1"]},
-        traits=["(i) Logia: 85% Dodge vs non-Haki.", "(ii) Completely immune to Freeze effects."],
-    ),
-
-    # ==========================================
-    # ADMIRAL / EMPEROR / GOD-MYTHIC KITS
-    # ==========================================
-    "goro_goro": _ab(
-        "El Thor — Sky Judgment", 80, 2.15, 34, ["paralyze_guard", "disrupt_25"],
-        "Orbital lightning disrupting Guard & paralyzing controls.",
-        "200M Volt Amaru — Raigo", 180, 4, 4.45, 76, ["paralyze_guard", "bypass_armor"],
-        "Thunder God black lightning sphere bypassing Armor.",
+    "goro_goro": _kit(
+        _mv("Vari — 20M Volts", 16, 0, 1.08, 18, 1, tags=["lad_volt_1"], desc="Close-range discharge +1 Voltage Overload (2x vs Metal Swords!)."),
+        _mv("Kiten — Thunder Beast", 32, 2, 1.45, 30, 1, tags=["lad_volt_1", "evade_25"], desc="Lightning wolf rush (+25% Dodge 2r)."),
+        _mv("El Thor — Sky Pillar", 46, 3, 1.85, 44, 2, tags=["lad_volt_2", "paralyze_guard"], desc="Orbital lightning (+2 Voltage) paralyzing enemy stance!"),
+        _mv("Hino & Jamboree", 52, 3, 1.95, 52, 3, hits=2, tags=["lad_volt_1", "shatter_volt"], desc="Dual thunder beasts; detonates Stage 3 Cardiac Arrest for massive Crit!"),
+        _mv("Raigo — Mamaragan Sphere", 80, 5, 2.60, 90, 4, tags=["lad_volt_2", "destroy_summons"], channel=True, limit=2, desc="1-Turn Channel → Black storm sphere erasing Summons & inflicting Cardiac Arrest!"),
+        passives=["Logia Lightning: +25% SPD, 10⚡ Reform & 1x Heart Restart (20% HP on KO).", "Rubber Immunity: Deals 0 DMG to Gomu/Nika unless coated in Armament Haki!"],
         hijack="paralyze_shock",
-        traits=["(i) 1x Defibrillate Auto-Revive (20% HP).", "(ii) Steel blade attackers take 12% shock recoil.", "(iii) 0 DMG vs Rubber (Nika) without Armament Haki!"],
     ),
-    "pika_pika": _ab(
-        "Lightspeed Kick", 80, 2.15, 38, ["evade_30", "bypass_block"],
-        "c-velocity kick piercing standard Blocks.",
-        "Yasakani Sacred Jewel", 185, 4, 4.50, 80, ["bypass_block", "bypass_armor"],
-        "Relentless laser volley bypassing Blocks & 40% Armor.",
-        traits=["(i) +40% Base SPD (silent Turn-1 priority in PvP!)."],
-    ),
-    "magu_magu": _ab(
-        "Dai Funka — Great Eruption", 85, 2.30, 52, ["burn_100", "max_hp_20"],
-        "Molten fist inflicting 100% Burn & permanently cutting Max HP Cap by 20% of DMG!",
-        "Ryusei Kazan — Meteor Volcano", 195, 5, 4.95, 95, ["burn_100", "max_hp_25", "bypass_block"],
-        "Magma meteor storm bypassing Blocks & scarring Max HP permanently!",
-        traits=["(i) +20% Base ATK & Burn Immunity.", "(ii) Permanently lowers enemy Max HP ceiling—heals cannot restore burned scars."],
-    ),
-    "zushi_zushi": _ab(
-        "Gravito — Horizontal Crush", 80, 2.10, 58, ["gravity_pin", "bypass_armor"],
-        "Crushes target into ground (0% Enemy Dodge!).",
-        "Orbital Meteor Drop", 190, 5, 4.75, 105, ["gravity_pin", "bypass_block"],
-        "Pulls a deep-space meteor onto a gravity-pinned target!",
-        hijack="gravity_pin",
-        traits=["(i) Gravity Pin suppresses enemy Dodge to 0%."],
-    ),
-    "ope_ope": _ab(
-        "ROOM: Gamma Knife", 85, 2.20, 42, ["max_hp_20", "bypass_armor"],
-        "Internal surgical blade bypassing Armor & shaving 20% Max HP Cap!",
-        "K-ROOM: Puncture Wille", 195, 5, 4.90, 95, ["scramble_ui", "bypass_block", "bypass_armor"],
-        "Deploys ROOM: scrambles enemy PvP buttons & pierces Blocks + 70% Armor!",
-        mode_name="Surgical ROOM", mode_turns=4, limit=2,
-        sub1={"name": "Mes — Heart Extract", "energy": 65, "mult": 2.30, "tags": ["bypass_armor", "bypass_block"]},
-        sub2={"name": "Shambles Dodge", "energy": 55, "mult": 1.60, "tags": ["evade_30"]},
+    "ope_ope": _kit(
+        _mv("Radio Knife", 18, 0, 1.12, 24, 1, tags=["bypass_armor", "trauma_2"], desc="Electrified surgical slice causing 2t Internal Trauma (-30% Heal)."),
+        _mv("ROOM — Deploy Sphere", 36, 3, 0.0, 0, 1, domain="room", tags=["scramble_ui"], desc="Deploys 4r Surgical ROOM: +25% ACC, scrambles enemy PvP buttons & unlocks ROOM bonuses!"),
+        _mv("Shambles — Spatial Swap", 30, 2, 1.25, 22, 2, tags=["evade_40", "confusion_2"], desc="Instant spatial swap (+40% Dodge 1r & inflicts Spatial Confusion!)."),
+        _mv("Mes — Heart Extraction", 50, 3, 1.95, 55, 3, tags=["bypass_armor", "bypass_block", "shave_20"], desc="Rips out enemy Heart Token—ignoring 100% Armor & Blocks!"),
+        _mv("K-ROOM: Puncture Wille", 78, 5, 2.70, 95, 4, tags=["bypass_armor", "bypass_block", "shave_30"], channel=True, limit=2, desc="1-Turn Channel → Extends awakening blade deep into earth (70% Pen + 30% Max HP Shave!)."),
+        passives=["Surgical Precision: +20% Armor Penetration inside ROOM.", "Spatial Scramble: Confuses enemy targeting."],
         hijack="shambles_scramble",
-        traits=["(i) Mes & Gamma Knife bypass Armor/Blocks completely.", "(ii) ROOM scrambles opponent PvP buttons every round."],
+        combo="Deploy ROOM → Shambles (Evade) → Mes (Heart Lock) → Puncture Wille!",
     ),
-    "yami_yami": _ab(
-        "Kurouzu — Dark Vortex", 85, 2.00, 48, ["seal_fruit"],
-        "Gravity pull sealing ALL enemy Devil Fruit abilities for 2 turns!",
-        "Black Hole: Liberation", 190, 5, 4.55, 90, ["seal_fruit", "strip_block"],
-        "Swallows arena in darkness—silencing Fruits 3t & stripping Blocks!",
+    "bisu_bisu": _kit(
+        _mv("Hard Biscuit Bash", 16, 0, 1.05, 24, 1, tags=["armor_10"], desc="Hard-baked shield slam (+10% Armor)."),
+        _mv("Infinite Clapping", 34, 2, 1.20, 22, 1, tags=["summon_unit"], desc="Claps to summon a Biscuit Soldier (35% HP bar!) absorbing enemy hits."),
+        _mv("Pretzel Thrust", 42, 3, 1.85, 48, 2, tags=["bypass_block"], desc="High-speed spiral thrust bypassing standard Blocks."),
+        _mv("Biscuit Wall Formation", 46, 3, 0.0, 0, 3, tags=["block_2", "armor_20"], desc="Raises twin soldiers (+2 Real Blocks & +20% Armor!)."),
+        _mv("Armor Host Reforge", 65, 5, 1.90, 60, 4, tags=["host_reforge", "summon_unit"], limit=2, desc="Rebuilds a fresh 30% Hidden Biscuit Armor Host + Soldier!"),
+        passives=["Hidden Armor Host: Starts inside 25% Biscuit Armor (hides real HP until broken!).", "Water Weakness: Water/Fish-Man hits deal 2x Armor damage!"],
+        summon={"name": "🍪 Biscuit Soldier", "hp_pct": 0.35, "perk": "Absorbs incoming damage before Armor or HP."},
+    ),
+    "doku_doku": _kit(
+        _mv("Poison Gas Puff", 16, 0, 0.95, 15, 1, tags=["lad_toxin_1", "blind_1"], desc="Toxic cloud (+1 Neurotoxin & Smokescreen -35% ACC)."),
+        _mv("Chloro Ball", 30, 2, 1.38, 26, 1, tags=["lad_toxin_1", "weaken_25"], desc="Exploding tear-gas orb cutting enemy ATK 25%."),
+        _mv("Hydra — Venom Dragons", 46, 3, 1.75, 40, 2, hits=3, tags=["lad_toxin_2", "bypass_armor"], desc="Triple venom heads applying +2 Neurotoxin (ignores Armor!)."),
+        _mv("Venom Road Rush", 50, 3, 1.90, 48, 3, tags=["lad_toxin_1", "evade_25"], desc="Surfs through toxin channels (+25% Dodge 1r)."),
+        _mv("Venom Demon: Hell's Judgment", 76, 5, 2.40, 82, 4, tags=["lad_toxin_2", "bypass_armor"], domain="venom_hell", limit=1, desc="3r Crimson Toxin Form: spreads corrosive poison melting Armor every round!"),
+        passives=["Neurotoxin Ladder: Poison ignores ALL Armor & Blocks.", "Cyborg Immunity: Steel Cyborgs are immune to Poison!"],
+    ),
+    "yami_yami": _kit(
+        _mv("Dark Matter Grasp", 18, 0, 1.10, 24, 1, tags=["drain_sta_15"], desc="Gravity crush draining 15 Enemy Stamina."),
+        _mv("Black Hole", 36, 3, 1.35, 38, 1, tags=["gravity_2", "destroy_summons"], desc="Swallows Summons into darkness & inflicts Gravity Pin (0% Dodge!)."),
+        _mv("Kurouzu — Dark Vortex", 44, 3, 1.65, 46, 2, tags=["silence_3", "strip_block"], desc="Pulls target in—SEALS Devil Fruit moves for 3 rounds & strips Blocks!"),
+        _mv("Liberation", 54, 3, 2.05, 60, 3, tags=["bypass_armor", "silence_2"], desc="Fires crushed debris outward for massive impact."),
+        _mv("Abyssal Dark Singularity", 78, 5, 2.45, 92, 4, tags=["silence_3", "drain_sta_30", "bypass_block"], channel=True, limit=2, desc="1-Turn Channel → Nullifies ALL buffs/Fruits 3r & drains 30 Stamina!"),
+        passives=["Dual-Fruit Anomaly: ONLY fruit able to hold a 2nd Devil Fruit simultaneously!", "Pain Amplification: Takes +15% extra incoming damage (cannot Logia-dodge)."],
         hijack="seal_fruit",
-        traits=["(i) ONLY fruit able to hold a 2nd Devil Fruit simultaneously!", "(ii) Absorbs +15% extra incoming pain (no Logia dodge)."],
     ),
-    "soru_soru": _ab(
-        "Homie Summoning", 85, 2.05, 45, ["summon_unit", "burn_50"],
-        "Summons Living Homie (Zeus/Prometheus) with its own HP bar!",
-        "Soul Pocus — Life or Treat", 195, 5, 4.70, 88, ["soul_pocus", "summon_unit"],
-        "Forces terrifying Life-or-Treat choice on enemy's Telegram keyboard!",
-        mode_name="Misery Fusion", mode_turns=4, limit=1,
-        sub1={"name": "Indra Bolt", "energy": 65, "mult": 2.45, "tags": ["paralyze_guard"]},
-        sub2={"name": "Napoleon Cognac", "energy": 70, "mult": 2.75, "tags": ["burn_100"]},
-        summon={"name": "🌩️🔥 Zeus & Prometheus", "hp_pct": 0.40, "perk": "Strikes back if enemy Dodges & scorches arena!"},
+    "soru_soru": _kit(
+        _mv("Prometheus Flare", 16, 0, 1.08, 18, 1, tags=["lad_scorch_1"], desc="Sun Homie fire strike (+1 Scorch)."),
+        _mv("Summon Living Homies", 36, 3, 0.0, 0, 1, tags=["summon_unit", "thorns_20"], desc="Manifests Zeus & Prometheus (40% HP bar!) who burn & punish enemy dodges!"),
+        _mv("Indra — Storm Bolt", 46, 3, 1.85, 42, 2, tags=["lad_volt_2", "bypass_armor"], desc="Lightning bolt from Zeus (+2 Voltage)."),
+        _mv("Napoleon: Cognac", 54, 3, 2.05, 58, 3, tags=["lad_scorch_2", "bypass_block"], desc="Blazing giant-sword cleave shattering Blocks."),
+        _mv("Soul Pocus — Life or Treat!", 76, 5, 2.35, 85, 4, tags=["soul_pocus", "terror_2"], limit=2, desc="Hijacks enemy PvP screen with Life-or-Treat! Conqueror's Haki targets can Stand Firm!"),
+        passives=["Homie Guardian: Living Homie tanks hits & zaps dodgers.", "Soul Harvest: Inflicts Soul Terror (-30% ATK)."],
+        summon={"name": "🌩️🔥 Zeus & Prometheus", "hp_pct": 0.40, "perk": "Zaps enemies who Dodge & scorches arena."},
         hijack="soul_pocus",
-        traits=["(i) Living Homie Summon fights with separate HP bar.", "(ii) Conqueror's Haki targets can Stand Firm against Soul Pocus!"],
     ),
-    "gura_gura": _ab(
-        "Kabutowari — Quake Orb", 90, 2.35, 70, ["bypass_block", "bypass_armor", "momentum_10"],
-        "Cracks the air itself—shattering Blocks & Armor + +10% round momentum!",
-        "Heaven & Earth Shatter", 205, 5, 5.25, 130, ["bypass_block", "bypass_armor", "strip_block"],
-        "Tilts the ocean—cataclysmic shockwaves bypassing 60% Armor & Blocks! +25 Infamy.",
-        traits=["(i) Bypasses standard Blocks & shatters Boss Posture.", "(ii) Damage escalates +10% per round."],
+    "gura_gura": _kit(
+        _mv("Quake Knuckle", 18, 0, 1.15, 32, 1, tags=["bypass_block", "momentum_10"], desc="Air-cracking punch bypassing Blocks (+10% Momentum)."),
+        _mv("Kabutowari — Helm Breaker", 36, 2, 1.60, 58, 1, tags=["bypass_armor", "bypass_block"], desc="Focused tremor sphere shattering Posture shields!"),
+        _mv("Raging Tsunami", 48, 3, 1.85, 65, 2, tags=["dehydrate_0", "stun_1"], desc="Tidal wave smashing target (-30% SPD) & soaking Sand/Biscuit!"),
+        _mv("Island Tilt", 58, 4, 2.20, 85, 3, tags=["bypass_armor", "bypass_block", "destroy_summons"], desc="Tilts the sea itself—wipes Summons & destroys Armor!"),
+        _mv("Heaven & Earth Shatter", 84, 5, 2.85, 130, 4, tags=["bypass_armor", "bypass_block", "stun_1"], channel=True, limit=2, desc="1-Turn Channel → Cataclysmic 2.85x Shockwave (+25 Infamy)!"),
+        passives=["Cataclysmic Impact: Bypasses standard Blocks & shreds Boss Posture.", "Escalating Quakes: +10% Momentum per consecutive strike."],
     ),
-    "tori_phoenix": _ab(
-        "Bluebird Talon", 80, 2.05, 40, ["heal_15"],
-        "Supersonic azure talon strike restoring 15% Max HP.",
-        "Undying Blue Flame Form", 185, 4, 4.10, 75, ["heal_25", "armor_25"],
-        "Ignites full Phoenix flames (+25% Armor + 25% HP heal!).",
-        mode_name="Phoenix Rebirth", mode_turns=4, limit=2,
-        sub1={"name": "Crane Talon Blitz", "energy": 55, "mult": 2.30, "tags": ["bypass_armor"]},
-        sub2={"name": "Undying Thistle", "energy": 60, "mult": 0.0, "tags": ["block_2", "heal_15"]},
-        traits=["(i) 2 Blue Flame Stocks: lethal hits burn 1 Stock & revive at 35% HP!", "(ii) Immune to Burn & Poison; each lost Stock gives +12% ATK."],
-        restrict="Seastone Jitte or Yami Darkness halts Flame Revival for 2 rounds!",
+    "tori_phoenix": _kit(
+        _mv("Bluebird — Azure Talon", 16, 0, 1.08, 22, 1, tags=["heal_10"], desc="Supersonic talon strike healing 10% Max HP."),
+        _mv("Undying Thistle", 32, 2, 0.0, 0, 1, tags=["block_2", "regen_3"], desc="Spreads flame wings (+2 Real Blocks & +8% HP/round Regen for 3r!)."),
+        _mv("Crane Talon Blitz", 44, 3, 1.80, 42, 2, tags=["bypass_armor"], desc="Piercing aerial kick bypassing 40% Armor."),
+        _mv("Phoenix Brand", 50, 3, 1.95, 50, 3, tags=["lad_scorch_1", "heal_15"], desc="Explosive blue shockwave healing 15% HP."),
+        _mv("Eternal Rebirth Flames", 74, 5, 2.25, 70, 4, tags=["heal_25", "armor_25", "regen_3"], domain="phoenix_form", limit=2, desc="Full Phoenix Rebirth: +25% Armor, +25% HP & 3r Flame Regeneration!"),
+        passives=["2 Blue Flame Revival Stocks: Lethal hits burn 1 Stock & revive at 35% HP!", "Immune to Burn & Neurotoxin; Seastone/Yami locks Revival 2t!"],
     ),
-    "uo_uo_seiryu": _ab(
-        "Bolo Breath", 90, 2.30, 52, ["burn_100", "bypass_armor"],
-        "Superheated dragon beam inflicting 100% ATK Burn/round.",
-        "Flame Bagua — Rising Dragon", 210, 5, 5.15, 100, ["burn_100", "armor_30", "bypass_block"],
-        "Coats dragon body in magma Flame Clouds (+30% Armor & Block shatter!).",
-        mode_name="Hybrid Azure Form", mode_turns=4, limit=2,
-        sub1={"name": "Demolition Gust", "energy": 60, "mult": 2.35, "tags": ["bleed"]},
-        sub2={"name": "Thunder Bagua", "energy": 85, "mult": 3.15, "tags": ["bypass_block"]},
-        traits=["(i) Dragon Scales: +20% Max HP & -25% non-Ryuo DMG taken.", "(ii) Hybrid Mode boosts speed & unlocks Thunder Bagua."],
+    "uo_uo_seiryu": _kit(
+        _mv("Dragon Claw Slash", 18, 0, 1.12, 26, 1, tags=["lad_bleed_1"], desc="Scale-hardened slash (+1 Hemorrhage)."),
+        _mv("Kaifuu — Demolition Gust", 34, 2, 1.50, 38, 1, hits=3, tags=["lad_bleed_1", "bypass_block"], desc="Razor wind blades slicing past Blocks!"),
+        _mv("Bolo Breath", 48, 3, 1.95, 55, 2, tags=["lad_scorch_2", "bypass_armor"], desc="Superheated dragon beam scorching Armor (+2 Scorch)."),
+        _mv("Hybrid Thunder Bagua", 58, 3, 2.25, 75, 3, tags=["bypass_block", "stun_1"], desc="Blitzing Conqueror-charged kanabo rush!"),
+        _mv("Flame Bagua — Rising Dragon", 84, 5, 2.75, 110, 4, tags=["lad_scorch_2", "armor_30", "bypass_block"], channel=True, limit=2, desc="1-Turn Channel → Giant magma-flame dragon obliterating everything in its path!"),
+        passives=["Azure Dragon Scales: +20% Max HP & -25% non-Ryuo DMG taken.", "Conqueror Resilience: Shrugs off weak chip damage."],
     ),
-    "hito_hito_daibutsu": _ab(
-        "Golden Shockwave Palm", 85, 2.20, 60, ["armor_25", "bypass_block"],
-        "Giant Buddha shockwave granting 25% Golden Armor & breaking Blocks.",
-        "Heavenly Buddha Judgment", 195, 5, 4.85, 110, ["bypass_block", "bypass_armor", "disrupt_35"],
-        "Blinding golden burst shattering shields & disrupting enemy moves!",
-        traits=["(i) +30% Base DEF & starts with 25% Golden Armor."],
-    ),
-    "hito_hito_nika": _ab(
-        "White Star Gun", 85, 2.35, 62, ["disrupt_35", "heal_15"],
-        "Warps target like rubber (+15% HP heal & 35% Move Disruption!).",
-        "Bajrang Gun — Drums of Liberation", 215, 5, 5.45, 125, ["toon_rubber", "bypass_block", "bypass_armor"],
-        "Island-sized fist bouncing 40% of enemy retaliation back (*BOING!*).",
-        mode_name="Drums of Liberation", mode_turns=4, limit=2,
-        sub1={"name": "Dawn Cymbal", "energy": 65, "mult": 2.55, "tags": ["disrupt_35"]},
-        sub2={"name": "Gigant Bounce", "energy": 55, "mult": 2.10, "tags": ["block_1", "evade_30"]},
+    "hito_hito_nika": _kit(
+        _mv("Gum-Gum Pistol", 16, 0, 1.08, 22, 1, tags=["momentum_10"], desc="Elastic bullet punch building Momentum."),
+        _mv("Gear 2 / Giant Balloon", 34, 2, 1.35, 30, 1, tags=["evade_30", "block_1"], desc="Pumps speed (+30% Dodge 2r) & rubber bounce (+1 Block)."),
+        _mv("Red Roc", 48, 3, 1.90, 58, 2, tags=["lad_scorch_1", "bypass_armor"], desc="Haki-ignited giant fist shattering Armor!"),
+        _mv("Dawn White Star Gun", 56, 3, 2.15, 70, 3, tags=["stun_1", "confusion_2"], desc="Warps enemy head like cartoon rubber (Stun + Confusion!)."),
+        _mv("Bajrang Gun — Drums of Liberation", 84, 5, 2.90, 125, 4, tags=["toon_bounce", "bypass_block", "bypass_armor", "heal_15"], channel=True, domain="drums", limit=2, desc="1-Turn Channel → Island-sized fist bouncing 40% enemy bursts back!"),
+        passives=["Rubber God Body: 100% Immune to Lightning w/o Busoshoku Haki.", "Drums of Liberation: Restores HP & warps PvP controls."],
         hijack="toon_rubber",
-        traits=["(i) Immune to Lightning w/o Armament Haki.", "(ii) Drums restore HP & bounce enemy bursts back."],
     ),
 }
+
+# Cleanly populate remaining 32 Fruits with full 5-Move 200-Stamina Kits!
+_EXTRA_DEFS = {
+    "bara_bara": ("Chop-Chop Cannon", ["bypass_block"], "Floating hand past Blocks.", "Split Dodge", ["evade_30"], "+30% Dodge 2r.", "Chop-Chop Car", ["lad_bleed_1"], "Whirling blade ambush.", "Festival Shred", ["lad_bleed_2"], "360-degree blade swarm.", "World Sever Awakening", ["bypass_armor", "evade_30"], "Ground splits into razor shards!", ["Immune to non-Haki Slashes."], None, None),
+    "sube_sube": ("Slip Slide", ["evade_25"], "Frictionless tackle.", "Zero-Grip Stance", ["evade_30"], "+30% Dodge 2r.", "Slippery Counter", ["confusion_2"], "Enemy footing fails.", "Mirage Rush", ["bypass_block"], "Glides past Blocks.", "Frictionless Arena", ["evade_30", "terror_2"], "3r Frictionless Dominion!", ["+18% Base Evasion."], None, None),
+    "kilo_kilo": ("1,000 Kilo Drop", ["bypass_armor"], "Crushing plunge.", "10,000 Kilo Guard", ["armor_20"], "Heavy defensive mass.", "Kilo Guillotine", ["bypass_block"], "Breaks Blocks.", "Aerial Meteor Slam", ["stun_1"], "Shocks target 1r.", "Infinite Mass Extinction", ["bypass_armor", "bypass_block"], "Shatters all defenses!", ["+25% Posture Break."], None, None),
+    "bane_bane": ("Spring Fist", ["momentum_10"], "Coiled punch.", "Spring Hopper", ["evade_25"], "Arena bounce (+25% Dodge).", "Ricochet Ambush", ["confusion_2"], "Unpredictable angle.", "Spring Snipe", ["bypass_block"], "High-speed bullet punch.", "Sonic Overdrive", ["momentum_10", "stun_1"], "Supersonic wall-bounce barrage!", ["+15% SPD & Momentum."], None, None),
+    "awa_awa": ("Soap Splash", ["blind_1"], "Blinding suds (-35% ACC).", "Golden Hour Wash", ["weaken_25"], "Cuts Enemy ATK 25%.", "Bubble Shield", ["armor_20"], "Smooth defensive foam.", "Cleanse Strip", ["strip_block"], "Washes away Blocks.", "Tidal Soap Prison", ["weaken_25", "stun_1"], "Incased inside giant bubble!", ["Applies [Soaped] debuff."], None, None),
+    "bomu_bomu": ("Nose Cannon", ["lad_scorch_1"], "Explosive snot blast.", "Minefield Step", ["thorns_20"], "Detonates melee attackers.", "Kick Bomb", ["bypass_armor"], "Blasts through Armor.", "Full-Body Detonation", ["lad_scorch_2"], "Heavy blast +2 Scorch.", "Breeze Breath Nova", ["lad_scorch_2", "bypass_block"], "Massive explosive nova!", ["Immune to Burn recoil."], None, None),
+    "doru_doru": ("Wax Whip", ["lad_bleed_1"], "Hardened wax cut.", "Candle Armor", ["armor_25"], "Builds +25% Steel-Wax Armor.", "Wax Shackle", ["stun_1"], "Locks target limbs.", "Candle Champion", ["armor_30", "block_1"], "Full Wax Mech +1 Block!", "Candelabra Execution", ["petrify_1", "bypass_armor"], "Encases target in solid wax!", ["Starts with 15% Wax Armor; 2x weak to Fire."], None, None),
+    "ori_ori": ("Iron Cuff", ["confusion_2"], "Shackles wrists.", "Cage Wall", ["block_1"], "Iron bar guard (+1 Block).", "Awase Baori", ["stun_1"], "Binds target 1r.", "Prison Crush", ["bypass_armor"], "Tightens iron cage.", "Impel Iron Execution", ["stun_1", "silence_2"], "Suppresses target in Seastone-hard cuffs!", ["20% bind chance per hit."], None, None),
+    "guru_guru": ("Rotor Kick", ["evade_25"], "Propeller lift.", "Gale Spin", ["blind_1"], "Dust wind (-35% ACC).", "Tornado Slash", ["lad_bleed_1"], "Wind-blade cut.", "Rotor Dive", ["bypass_block"], "High-altitude dive.", "Tempest Cyclone", ["bypass_armor", "evade_30"], "Arena-wide rotor storm!", ["+12% Crit Rate."], None, None),
+    "supa_supa": ("Blade Forearm", ["lad_bleed_1"], "Sharp steel cut.", "Iron Blade Guard", ["thorns_25"], "Reflects 25% melee DMG.", "Sparkling Daisy", ["lad_bleed_2"], "Cross-slash (+2 Bleed).", "Atomic Spar", ["bypass_armor"], "Rips through Armor.", "Spiral Hollow", ["lad_bleed_2", "bypass_block"], "Spinning steel saw execution!", ["+15% DEF & 15% Melee Reflect."], None, None),
+    "mane_mane": ("Twin Jab", ["confusion_2"], "Confusing feint.", "Stance Copy", ["weaken_25"], "Mirrors enemy ATK down.", "Face Mirage", ["evade_25"], "+25% Dodge.", "Deceptive Counter", ["bypass_block"], "Strikes from blindspot.", "Perfect Doppleganger", ["scramble_ui", "confusion_2"], "Scrambles PvP buttons!", ["Copies +10% Enemy ATK."], "shambles_scramble", None),
+    "bari_bari": ("Barrier Push", ["block_1"], "Grants +1 Real Block.", "Crystal Wall", ["armor_25"], "+25% Barrier Armor.", "Bari Crash", ["bypass_armor"], "Slams solid wall.", "Expanding Cage", ["stun_1", "block_1"], "Crushes & traps foe.", "Bari Bari Pistol Dome", ["block_2", "armor_30"], "+2 Blocks & +30% Armor!", ["Starts with 1 Block & 18% Armor."], None, None),
+    "tori_falcon": ("Talon Slash", ["lad_bleed_1"], "Razor claw dive.", "Sky Lift", ["evade_30"], "+30% Dodge 2r.", "Sonic Wing", ["blind_1"], "Wind gust (-35% ACC).", "Guardian Dive", ["bypass_block"], "Supersonic strike.", "Alubarna Sky Judgment", ["lad_bleed_2", "bypass_armor"], "High-altitude supersonic impact!", ["+20% SPD & +12% Dodge."], None, None),
+    "pamu_pamu": ("Pop Marble", ["trauma_2"], "Explosive blast + Trauma.", "Swell Guard", ["thorns_20"], "Explodes on melee hit.", "Rupture Fist", ["bypass_armor"], "Shatters Armor.", "Landmine Burst", ["lad_scorch_1"], "Arena blast +Burn.", "Punk Pop Supernova", ["trauma_2", "bypass_block"], "Catastrophic rupture wave!", ["Inflicts Internal Trauma."], None, None),
+    "horo_horo": ("Mini Hollow", ["terror_2"], "Inflicts Soul Terror.", "Astral Veil", ["evade_30"], "+30% Dodge 2r.", "Negative Hollow", ["negative_hollow"], "Hijacks PvP buttons!", "Soul Drain", ["drain_sta_25"], "Siphons 25 Stamina.", "Toku Horo Detonation", ["negative_hollow", "terror_2"], "Massive spiritual explosion!", ["Ghost hits shatter willpower."], "negative_hollow", None),
+    "yuki_yuki": ("Snow Lance", ["lad_hypo_1"], "Piercing snow +1 Hypo.", "Kamakura Igloo", ["armor_25"], "+25% Snow Armor.", "Tabira Yuki", ["lad_bleed_1", "lad_hypo_1"], "Ice-snow saber cut.", "Yuki Rabi Swarm", ["blind_1", "lad_hypo_1"], "Blizzard rabbits (-35% ACC).", "Fubuki — Whiteout Hell", ["lad_hypo_2", "freeze_if_2"], "Freezing whiteout domain!", ["Logia 10⚡ Reform + Snow Armor."], None, None),
+    "numa_numa": ("Mud Shot", ["drain_sta_15"], "Sticky swamp (-15⚡).", "Bottomless Bog", ["gravity_2"], "Pins enemy Dodge to 0%.", "Swamp Snare", ["stun_1"], "Sinks limbs 1r.", "Gatling Absorb", ["heal_15"], "Absorbs & heals 15%.", "Endless Swamp Maw", ["drain_sta_30", "silence_2"], "Swallows enemy into mud!", ["Logia 10⚡ Reform + Swamp trap."], None, None),
+    "gasu_gasu": ("Gas Robe", ["lad_toxin_1"], "Toxic gas +1 Toxin.", "Karakuni (Zero O2)", ["dehydrate_2", "drain_sta_25"], "Strips oxygen (-50% Regen & -25⚡)!", "Gastanet", ["lad_scorch_1", "lad_toxin_1"], "Explosive toxic spark.", "Blue Sword", ["lad_scorch_2"], "Plasma oxygen torch cut!", "Shinokuni — Land of Death", ["lad_toxin_2", "petrify_1"], "Petrifying lethal gas cloud!", ["Logia 10⚡ Reform + Suffocates arena."], None, None),
+    "suna_suna": ("Desert Girasole", ["dehydrate_2"], "Dehydrates (-50% Heal/Regen).", "Sandstorm", ["blind_1", "evade_25"], "Blinds (-35% ACC) & Dodge.", "Barchan Crescent", ["shave_15", "dehydrate_2"], "Dries flesh & shaves Max HP.", "Desert Spada", ["lad_bleed_2", "bypass_armor"], "Razor sand splits earth!", "Ground Death", ["dehydrate_2", "shave_25", "bypass_armor"], "Mummifies everything!", ["Logia 10⚡ Reform; 2x weak to Water."], None, None),
+    "moku_moku": ("Smoke Punch", ["blind_1"], "Engulfs in Smoke (-35% ACC).", "White Vine", ["stun_1"], "Smoke tendrils bind foe.", "White Out", ["evade_25", "blind_1"], "+25% Dodge + Blind.", "White Snake", ["bypass_block"], "Dense smoke strike.", "White Launcher Blitz", ["stun_1", "bypass_armor"], "Supersonic smoke impact!", ["Logia 10⚡ Reform + Smoke cover."], None, None),
+    "neko_leopard": ("Shigan — Madara", ["lad_bleed_1"], "Rapid finger thrusts.", "Tekkai Gou", ["armor_20"], "Steel muscle guard.", "Rankyaku Gaicho", ["bypass_block", "lad_bleed_1"], "Flying slash breaks Blocks.", "Kamisori Soru", ["evade_30", "lad_bleed_2"], "Blinding speed +2 Bleed.", "Sai Dai Rin: Rokuogan", ["bypass_armor", "bypass_block", "stun_1"], "Internal shockwave blast!", ["+25% SPD & +15% Crit."], None, None),
+    "mero_mero": ("Pistol Kiss", ["terror_2"], "Heart-bullet strike.", "Slave Arrow", ["petrify_1", "lad_bleed_1"], "Turns struck limbs to stone!", "Perfume Femur", ["petrify_1", "bypass_armor"], "Petrifying kick shatters Armor!", "Mero Mero Mellow", ["petrify_1"], "Turns target completely to Stone (Skip 1t)!", "Aphrodite Sovereign", ["petrify_1", "bypass_block"], "Massive Petrification + Shatter burst!", ["Petrified foes take 1.65x next hit!"], None, None),
+    "ito_ito": ("Five-Color String", ["lad_bleed_1"], "Razor thread slash.", "Black Knight Clone", ["armor_20"], "Summons Thread Clone!", "Overheat Whip", ["lad_scorch_1", "bypass_armor"], "Blazing string whip.", "Self-Stitch Repair", ["heal_25"], "Stitches organs (+25% HP).", "Birdcage & God Thread", ["parasite_lock", "lad_bleed_2"], "Parasite Self-Hit + Birdcage!", ["Living Clone + Parasite UI Hijack!"], "parasite_lock", {"name": "🧵 Black Knight", "hp_pct": 0.30, "perk": "Tanks hits independently."}),
+    "kage_kage": ("Brick Bat", ["terror_2"], "Shadow bat swarm.", "Doppelman Swap", ["evade_30"], "Swaps with Shadow Clone!", "Black Box", ["stun_1"], "Traps target in shadow box.", "Tsuno-Tokage", ["bypass_armor"], "Shadow spear impale.", "Shadows Asgard", ["armor_30", "bypass_block"], "Absorbs 1,000 shadows!", ["Living Shadow Summon tanks hits."], None, {"name": "👤 Doppelman", "hp_pct": 0.25, "perk": "Swaps & absorbs blows."}),
+    "nikyu_nikyu": ("Pad Repel", ["block_1"], "Deflects attacks (+1 Block).", "Pain Bubble", ["death_mark"], "Plants delayed Pain Bomb!", "Tsuppari Pad Cannon", ["bypass_armor"], "Light-speed air volley.", "Self-Pain Purge", ["heal_20"], "Pushes exhaustion out (+20% HP).", "Ursus Shock", ["bypass_block", "stun_1"], "Giant compressed Paw bomb!", ["+1 Starting Block & Pain Bomb."], None, None),
+    "jiki_jiki": ("Punk Gibson", ["armor_20"], "Magnetic scrap slam.", "Repel Disarm", ["weaken_25"], "Pulls metal weapons (-25% ATK).", "Punk Vise", ["stun_1", "bypass_armor"], "Crushes between scrap jaws.", "Assign: North/South", ["gravity_2"], "Pins target down!", "Damned Punk — Railgun", ["bypass_armor", "bypass_block"], "Electromagnetic railgun!", ["+25% DMG vs Steel Swords."], None, None),
+    "mochi_mochi": ("Grilled Mochi", ["lad_scorch_1"], "Ignited mochi rocket.", "Future Shape Morph", ["evade_30"], "+30% Morph Dodge.", "Peerless Donuts", ["bypass_armor"], "Multi-fist Haki barrage.", "Chestnut Mochi", ["stun_1"], "Sticky immobilize.", "Buzz Cut Mochi", ["bypass_block", "lad_bleed_2"], "Spiked mochi wheel crush!", ["+20% Dodge (+40% w/ Obs T3)."], None, None),
+    "pika_pika": ("Light Kick", ["evade_25"], "c-speed kick.", "Yata no Kagami", ["evade_30", "blind_1"], "Light reflection (+30% Dodge & Blind).", "Ama no Murakumo", ["lad_bleed_1", "bypass_armor"], "Light-saber slash.", "Yasakani Jewel", ["bypass_block"], "Laser volley past Blocks.", "Sacred Light Barrage", ["bypass_block", "bypass_armor", "blind_1"], "Overwhelming light devastation!", ["+40% SPD & 10⚡ Logia Reform."], None, None),
+    "zushi_zushi": ("Horizontal Gravity", ["gravity_2"], "Pins Dodge to 0%!", "Gravity Repel", ["block_1"], "Repels incoming blows.", "Raging Tiger", ["bypass_block", "bypass_armor"], "Sideways gravity blast!", "Crushing Pit", ["stun_1", "gravity_2"], "Slams target underground.", "Orbital Meteor Drop", ["bypass_block", "bypass_armor"], "Drags asteroid from space!", ["Forces Enemy Dodge to 0%."], None, None),
+    "fuwa_fuwa": ("Lion: Cut", ["lad_bleed_1"], "Flying sword-leg slash.", "Sky Levitation", ["evade_30"], "+30% Aerial Dodge.", "Shishi Odoshi", ["bypass_armor"], "Drops earth-lion spikes.", "Fleet Levitate", ["gravity_2"], "Controls arena mass.", "Floating Island Crash", ["bypass_block", "stun_1"], "Smashes a sky-island down!", ["+25% Dodge."], None, None),
+    "inu_okuchi": ("Glacier Fang", ["lad_hypo_1"], "Freezing wolf bite +1 Hypo.", "Mirror Mountain", ["armor_25", "block_1"], "Ice mirror armor (+1 Block).", "Namuji Glacier", ["lad_hypo_2"], "Freezing breath (+2 Hypo).", "White Serpent Rush", ["evade_25", "lad_hypo_1"], "Speed lunge.", "Makami Guardian Wrath", ["freeze_if_2", "bypass_armor"], "Ancient Wano deity frost!", ["+20% Armor & Hypothermia."], None, None),
+    "hito_hito_daibutsu": ("Golden Palm", ["armor_20"], "Radiant shockwave (+20% Armor).", "Enlightened Guard", ["block_2"], "+2 Real Blocks.", "Buddha Impact", ["bypass_block"], "Shockwave through Blocks.", "Titan Slam", ["stun_1", "bypass_armor"], "Crushes Armor.", "Heavenly Buddha Judgment", ["bypass_block", "bypass_armor", "blind_1"], "Blinding golden shockwaves!", ["+30% DEF & 25% Golden Armor."], None, None),
+}
+
+for _fk, _vals in _EXTRA_DEFS.items():
+    n1, t1, d1, n2, t2, d2, n3, t3, d3, n4, t4, d4, n5, t5, d5, pas, hj, sm = _vals
+    FRUIT_ABILITIES[_fk] = _std(n1, t1, d1, n2, t2, d2, n3, t3, d3, n4, t4, d4, n5, t5, d5, pas, hijack=hj, summon=sm)
 
 def format_fruit_ledger(fruit_id: str, current_tier: int = 1) -> str:
     f = DEVIL_FRUITS[fruit_id]
     ab = FRUIT_ABILITIES[fruit_id]
-    s1, ult, mode, sum_info = ab["sig_1"], ab["ult"], ab["mode"], ab["summon"]
-    ult_lock = "🔓 UNLOCKED" if current_tier >= ult["tier_req"] else f"🔒 Unlocks Tier {ult['tier_req']}"
+    nums = ["①", "②", "③", "④", "⑤"]
+    move_lines = []
+    for idx, mv in enumerate(ab["moves"]):
+        lock = "" if current_tier >= mv["tier_req"] else f" 🔒T{mv['tier_req']}"
+        cd_s = f"{mv['cd']}t CD" if mv["cd"] > 0 else "0 CD"
+        ch_s = " • ⏳Channel" if mv["channel"] else ""
+        move_lines.append(f"{'╰' if idx==4 else '├'} {nums[idx]} <b>{mv['name']}</b> — <code>{mv['stamina']}⚡</code> | {cd_s}{ch_s}{lock}\n   <i>{mv['desc']}</i>")
 
-    traits_str = "\n".join(f"({i+1}) {t}" for i, t in enumerate(ab["traits"])) if ab["traits"] else f"(1) {f['passive']}"
-    extras = []
-    if sum_info:
-        extras.append(f"• <b>Field Summon:</b> {sum_info['name']} (<code>{int(sum_info['hp_pct']*100)}% HP</code>) — <i>{sum_info['perk']}</i>")
-    if mode:
-        extras.append(f"• <b>Active Form ({mode['turns']}t):</b> {mode['name']} → <code>{mode['sub_1']['name']}</code> • <code>{mode['sub_2']['name']}</code>")
-    if ab["ui_hijack"]:
-        extras.append(f"• <b>Control Hijack:</b> <code>{ab['ui_hijack'].replace('_',' ').upper()}</code>")
-    extra_block = ("\n\n" + "\n".join(extras)) if extras else ""
+    pas_lines = "\n".join(f"{'╰' if i==len(ab['passives'])-1 else '├'} {p}" for i, p in enumerate(ab["passives"])) or f"╰ {f['passive']}"
+    combo_blk = f"\n\n╭─ <b>Signature Combo</b>\n╰ <i>{ab['combo']}</i>" if ab.get("combo") else ""
 
     return (
-        f"🍇 <b>{f['name'].upper()}</b> <i>({f['alias']})</i>\n"
-        f"◈ <b>{f['type']}</b> • {f['grade']} • Destruction <code>{f['destruction_lv']}/10</code>\n"
+        f"🍇 <b>{f['name'].upper()}</b> • <i>{f['type']}</i> ({f['grade']})\n"
+        f"───────────────\n"
+        f"▸ Destruction: <code>{f['destruction_lv']}/10</code>  |  Pool: <code>200⚡ (+15/r)</code>\n"
         f"<blockquote><i>{f['desc']}</i></blockquote>\n\n"
-        f"<b>Special Mechanics:</b>\n{traits_str}\n\n"
-        f"▸ <b>1. {s1['name']}</b> (⚡{s1['energy']})\n   {s1['summary']}\n"
-        f"▸ <b>2. {ult['name']}</b> [{ult_lock}] (⚡{ult['energy']} • 🔥{ult['charges']} • CD:{ult['cooldown']}t • Max:{ult['limit']})"
-        f"\n   {ult['summary']}"
-        f"{extra_block}\n\n"
-        f"<blockquote expandable><b>Restrictions:</b> {ab['restrictions']}</blockquote>"
+        f"╭─ <b>Passives</b>\n{pas_lines}\n\n"
+        f"╭─ <b>5-Move Arsenal</b>\n" + "\n".join(move_lines) +
+        f"{combo_blk}\n\n"
+        f"<blockquote expandable><b>Counters &amp; Limits:</b> {ab['restrict']}</blockquote>"
     )
